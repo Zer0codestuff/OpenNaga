@@ -395,6 +395,14 @@ impl App {
         self.send(Command::Policy(Policy { remap, merge_native: !busy && onboard }));
     }
 
+    /// The switch is off for a profile it could apply. Remapping starts off,
+    /// so new users edit assignments that do nothing until they find the
+    /// switch (macOS issues #12 and #13).
+    pub fn remapping_switched_off(&self) -> bool {
+        let config = self.config.borrow();
+        !config.profiles_read_only && !config.current_profile_is_onboard_only() && !self.onboard_active() && !config.remapping_enabled()
+    }
+
     pub fn remapping_active(&self) -> bool {
         self.engine_status.borrow().remapping
     }

@@ -57,6 +57,13 @@ The Status section shows the current permission state, the detected device, and 
 
 Button assignments are saved on the Mac and applied by OpenNaga while it runs in the menu bar. Closing the settings window is fine; quitting the app stops software remapping. To use a profile without the app, save it to the mouse.
 
+### Troubleshooting
+
+- **Assignments do nothing.** Remapping is off by default, so assignments are saved but not applied until you turn it on with the **Remapping** switch at the bottom of the sidebar or in the menu bar popover. The footer must read "Remapping active". Builds after 2.7.0 also show a notice with a **Turn On** button while it is off.
+- **The Status section shows both permissions granted but nothing happens.** Check that Remapping is on, then press a side button and look at **Last input**. If it never changes, quit and reopen OpenNaga once: macOS sometimes applies a permission only to a new launch.
+- **Mission Control, spaces or Show Desktop do nothing.** These use the shortcuts in System Settings > Keyboard > Keyboard Shortcuts > Mission Control, which must be enabled. **Test** in the inspector runs the action directly, so you can check it without the mouse.
+- **Buttons stop working after sleep.** Builds after 2.7.0 restart input observation on wake, retry it if it fails and re-enable the event tap if macOS disabled it. If it still happens, run `log show --last 30m --predicate 'process == "OpenNaga"' | grep -E 'EventTap|HID|Lifecycle'` right after it occurs and attach the output to an issue.
+
 ## Hypershift layer
 
 Hypershift doubles the number of actions without another profile, as in Razer Synapse. Each profile has a Standard layer and a Hypershift layer.

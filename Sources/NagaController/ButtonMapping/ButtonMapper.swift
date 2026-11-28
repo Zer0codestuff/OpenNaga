@@ -225,7 +225,11 @@ final class ButtonMapper {
 
     private func postKey(_ code: CGKeyCode, flags: CGEventFlags, down: Bool, autorepeat: Bool = false) {
         let event = CGEvent(keyboardEventSource: keyboardSource, virtualKey: code, keyDown: down)
-        let intrinsicFlags = event?.flags.intersection(.maskNumericPad) ?? []
+        // Keep the classification a physical key carries: numeric pad from
+        // Quartz, and Fn for F and navigation keys, which system shortcuts
+        // such as Control-Up for Mission Control require.
+        var intrinsicFlags = event?.flags.intersection(.maskNumericPad) ?? []
+        if SystemKeyStroke.isFunctionKey(code) { intrinsicFlags.insert(.maskSecondaryFn) }
         event?.flags = flags.union(syntheticModifiers).union(physicalModifierFlags()).union(intrinsicFlags)
         if autorepeat { event?.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
         post(event)

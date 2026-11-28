@@ -68,18 +68,24 @@ final class HIDListener {
             lock.lock(); let shouldRun = !stopRequested; lock.unlock()
             if result == kIOReturnSuccess && shouldRun { CFRunLoopRun() }
             else if result != kIOReturnSuccess {
-                DispatchQueue.main.async { self.desiredRunning = false }
+                NSLog("[HID] Opening the input manager failed: 0x%08x", result)
                 publish { self.lastInputDescription = "HID access unavailable: \(result)" }
             }
             IOHIDManagerUnscheduleFromRunLoop(manager, loop, CFRunLoopMode.defaultMode.rawValue)
             IOHIDManagerClose(manager, 0)
             devices.removeAll(); valueStates.removeAll()
-            lock.lock(); runLoop = nil; rawState.reset(); heldButtons.removeAll(); nativeKeysHeld.removeAll(); lock.unlock()
+            lock.lock(); runLoop = nil; rawState.reset(); heldButtons.removeAll(); nativeKeysHeld.removeAll()
+            let requested = stopRequested
+            lock.unlock()
             resetCorrelation()
             DispatchQueue.main.async {
                 self.thread = nil
                 self.manager = nil
-                if self.desiredRunning { self.start() }
+                guard self.desiredRunning else { return }
+                // An explicit restart starts again at once. A failed open or
+                // an unexpected exit is retried after a pause, so input
+                // observation never stays off until the app is relaunched.
+                if requested { self.start() } else { self.retryStart() }
             }
         }
         worker.name = "Naga HID input"
@@ -89,6 +95,18 @@ final class HIDListener {
         thread = worker
         worker.start()
     }
+
+    /// Without Input Monitoring the permission poll restarts observation once
+    /// access is granted, so only a permitted listener retries by itself.
+    private func retryStart() {
+        guard PermissionManager.shared.hasInputMonitoringPermission() else { desiredRunning = false; return }
+        NSLog("[HID] Input observation stopped unexpectedly; retrying in %.0f s.", Self.retryDelay)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelay) { [self] in
+            guard desiredRunning, thread == nil else { return }
+            start()
+        }
+    }
+    private static let retryDelay: TimeInterval = 2
 
     var usesRawTiltDecoding: Bool {
         lock.lock(); defer { lock.unlock() }

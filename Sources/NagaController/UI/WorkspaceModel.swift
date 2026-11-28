@@ -25,6 +25,7 @@ final class WorkspaceModel: ObservableObject {
     @Published var revision = 0
     @Published var activeButton: Int?
     @Published var autoSwitch = false
+    @Published var profileInMenuBar = false
     @Published var appBindings: [String: String] = [:]
     /// The profile whose mapping is live; differs from `profile` while an app binding applies.
     @Published var runtimeProfile = ""
@@ -83,6 +84,7 @@ final class WorkspaceModel: ObservableObject {
         permissionsGranted = PermissionManager.shared.hasAccessibilityPermission() && PermissionManager.shared.hasInputMonitoringPermission()
         remappingActive = EventTapManager.shared.isRunning && EventTapManager.shared.isRemappingEnabled
         autoSwitch = config.autoSwitchEnabled
+        profileInMenuBar = config.showsProfileInMenuBar
         appBindings = config.appProfiles
         runtimeProfile = config.runtimeProfileName
         frontmostApp = AppProfileSwitcher.shared.frontmostName
@@ -98,6 +100,13 @@ final class WorkspaceModel: ObservableObject {
         if !remappingActive { return "Service unavailable" }
         if !connected { return "Waiting for the mouse" }
         return "Remapping active"
+    }
+
+    /// The switch is off for a profile it could apply. Remapping is off by
+    /// default, so new users edit assignments that do nothing until they
+    /// find the switch (issues #12 and #13).
+    var remappingSwitchedOff: Bool {
+        !remappingEnabled && !profilesReadOnly && !onboardActive && !onboardOnly
     }
 
     func setRemapping(_ value: Bool) {
@@ -133,6 +142,11 @@ final class WorkspaceModel: ObservableObject {
 
     func setAutoSwitch(_ enabled: Bool) {
         ConfigManager.shared.setAutoSwitchEnabled(enabled)
+        refresh()
+    }
+
+    func setProfileInMenuBar(_ show: Bool) {
+        ConfigManager.shared.setShowsProfileInMenuBar(show)
         refresh()
     }
 

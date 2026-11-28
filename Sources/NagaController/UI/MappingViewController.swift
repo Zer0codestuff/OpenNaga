@@ -47,6 +47,15 @@ struct NagaWorkspace: View {
                     }.font(.callout).padding(.horizontal, 24).padding(.vertical, 10)
                         .background(UIStyle.inset)
                     Divider()
+                } else if model.remappingSwitchedOff {
+                    HStack(spacing: 10) {
+                        Image(systemName: "pause.circle")
+                        Text("Remapping is off. Your assignments are saved but not applied.")
+                        Spacer()
+                        Button("Turn On") { model.setRemapping(true) }
+                    }.font(.callout).padding(.horizontal, 24).padding(.vertical, 10)
+                        .background(UIStyle.inset)
+                    Divider()
                 }
                 if let error = model.error {
                     HStack {

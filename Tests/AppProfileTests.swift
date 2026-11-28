@@ -14,7 +14,21 @@ enum AppProfileTests {
         try heldOutput(check)
         try persistence(check)
         try catalog(check)
+        try menuBar(check)
         return count
+    }
+
+    private static func menuBar(_ check: (Bool, String) throws -> Void) throws {
+        try check(AppDelegate.statusTitle(profile: nil, battery: nil) == "", "No profile and no battery leave only the icon")
+        try check(AppDelegate.statusTitle(profile: nil, battery: 93) == " 93%", "Battery alone keeps its existing title")
+        try check(AppDelegate.statusTitle(profile: "Gaming", battery: 93) == " Gaming · 93%", "The live profile precedes the battery")
+        try check(AppDelegate.statusTitle(profile: "Gaming", battery: nil) == " Gaming", "The profile shows without a battery reading")
+        try check(AppDelegate.statusTitle(profile: "A very long profile name", battery: nil) == " A very long profi…", "Long profile names are shortened")
+        let (config, _, cleanup) = try makeConfig(check)
+        defer { cleanup() }
+        try check(!config.showsProfileInMenuBar, "The menu bar profile name is off by default")
+        config.setShowsProfileInMenuBar(true)
+        try check(config.showsProfileInMenuBar, "The menu bar profile name setting is kept")
     }
 
     private static func key(_ name: String, _ code: UInt16) -> ActionType {

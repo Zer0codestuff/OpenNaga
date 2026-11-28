@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             })
             workspaceObservers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    NSLog("[Lifecycle] Woke from sleep; restarting input observation and the event tap.")
                     self?.isSleeping = false
                     self?.restartInputService()
                     self?.scheduleHardwareRefresh()
@@ -55,14 +56,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             })
             observers.append(NotificationCenter.default.addObserver(forName: ConfigManager.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, !self.isTerminating, !self.isSleeping,
+                    guard let self else { return }
+                    // The menu bar title follows profile changes even while
+                    // permissions are missing.
+                    defer { self.updateStatusItem() }
+                    guard !self.isTerminating, !self.isSleeping,
                           PermissionManager.shared.hasAccessibilityPermission(),
                           PermissionManager.shared.hasInputMonitoringPermission() else { return }
                     let listenOnly = !ConfigManager.shared.getRemappingEnabled() || OnboardProfileStore.isActive
                     if !EventTapManager.shared.matches(listenOnly: listenOnly) {
                         EventTapManager.shared.start(listenOnly: listenOnly)
                     }
-                    self.updateStatusItem()
                 }
             })
             AppProfileSwitcher.shared.start()
@@ -203,6 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if EventTapManager.shared.isRunning { EventTapManager.shared.stop() }
         } else if !EventTapManager.shared.isRunning && !RazerDeviceController.shared.isBusy {
             startRemappingIfPermitted()
+        } else if !EventTapManager.shared.recoverIfDisabled() && !RazerDeviceController.shared.isBusy {
+            startRemappingIfPermitted()
         }
         updateStatusItem()
     }
@@ -218,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func updateStatusItem() {
         let hardware = RazerDeviceController.shared
-        statusItem?.button?.title = hardware.batteryLevel.map { " \($0)%" } ?? ""
+        statusItem?.button?.title = Self.statusTitle(profile: menuBarProfileName(), battery: hardware.batteryLevel)
         let active = EventTapManager.shared.isRunning && EventTapManager.shared.isRemappingEnabled
         // Keep remapping responsive under App Nap while allowing normal system sleep.
         if active && remappingActivity == nil {
@@ -228,6 +234,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             remappingActivity = nil
         }
         statusItem?.button?.toolTip = OnboardProfileStore.isActive ? "OpenNaga · Profile saved in the mouse" : active ? "OpenNaga · Remapping active" : "OpenNaga · Remapping paused"
+    }
+
+    /// The profile that is actually applied, or the one saved in the mouse.
+    private func menuBarProfileName() -> String? {
+        let config = ConfigManager.shared
+        guard config.showsProfileInMenuBar else { return nil }
+        return OnboardProfileStore.isActive ? OnboardProfileStore.savedName : config.runtimeProfileName
+    }
+
+    /// Text beside the menu bar icon: optional profile name, then battery.
+    nonisolated static func statusTitle(profile: String?, battery: Int?) -> String {
+        var parts: [String] = []
+        if let profile, !profile.isEmpty {
+            parts.append(profile.count > 18 ? String(profile.prefix(17)) + "…" : profile)
+        }
+        if let battery { parts.append("\(battery)%") }
+        return parts.isEmpty ? "" : " " + parts.joined(separator: " · ")
     }
 
     @objc private func togglePopover(_ sender: Any?) {

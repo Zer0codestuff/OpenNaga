@@ -123,6 +123,25 @@ final class EventTapManager {
         notify()
     }
 
+    /// The system can disable a tap without the callback ever receiving the
+    /// disable event, for example around sleep, which leaves every button
+    /// unremapped until a relaunch. The permission poll calls this to
+    /// re-enable such a tap. Returns false when the tap's port is gone and
+    /// the tap has to be created again.
+    func recoverIfDisabled() -> Bool {
+        guard isRunning, let tap = eventTap else { return true }
+        guard CFMachPortIsValid(tap) else {
+            NSLog("[EventTap] The tap's port is no longer valid; recreating the tap.")
+            return false
+        }
+        if !CGEvent.tapIsEnabled(tap: tap) {
+            NSLog("[EventTap] Found disabled without a system notice; re-enabling.")
+            resetInputState()
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
+        return true
+    }
+
     func resetInputState() {
         activeDownButtons.removeAll()
         repeatOwnership.reset()

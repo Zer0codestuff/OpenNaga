@@ -6,7 +6,7 @@ final class MainViewController: NSViewController {
         let host = NSHostingController(rootView: NagaPopover())
         addChild(host)
         view = host.view
-        preferredContentSize = NSSize(width: 320, height: 336)
+        preferredContentSize = NSSize(width: 320, height: 370)
     }
 
     func refreshPermissionStatuses() { WorkspaceModel.shared.refresh() }
@@ -39,6 +39,8 @@ private struct NagaPopover: View {
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+            Toggle("Show profile in menu bar", isOn: Binding(get: { model.profileInMenuBar }, set: model.setProfileInMenuBar))
+                .toggleStyle(.switch).controlSize(.small)
             HStack(spacing: 7) {
                 StatusDot(active: model.connected && model.remappingActive)
                 Text(model.serviceStatus)
@@ -54,7 +56,7 @@ private struct NagaPopover: View {
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }.font(.callout)
-        }.padding(20).frame(width: 320, height: 336).tint(UIStyle.accent)
+        }.padding(20).frame(width: 320, height: 370).tint(UIStyle.accent)
             .onAppear { model.refresh() }
     }
 }
