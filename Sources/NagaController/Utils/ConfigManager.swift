@@ -3,6 +3,7 @@ import Foundation
 // Keys for persistence
 private let kRemappingEnabledKey = "remappingEnabled"
 private let kCurrentProfileKey = "currentProfile"
+private let kShowProfileInMenuBarKey = "showProfileInMenuBar"
 
 struct ProfilesFile: Codable, Equatable {
     var profiles: [String: Profile]
@@ -192,6 +193,15 @@ final class ConfigManager {
     func setRemappingEnabled(_ enabled: Bool) {
         defaults.set(enabled, forKey: kRemappingEnabledKey)
         if !enabled { EventTapManager.shared.resetInputState() }
+        notify()
+    }
+
+    /// Shows the live profile next to the menu bar icon (issue #14). A Mac
+    /// preference like the Remapping switch, not part of the profiles file.
+    var showsProfileInMenuBar: Bool { defaults.bool(forKey: kShowProfileInMenuBarKey) }
+
+    func setShowsProfileInMenuBar(_ show: Bool) {
+        defaults.set(show, forKey: kShowProfileInMenuBarKey)
         notify()
     }
 
