@@ -42,7 +42,7 @@ fn accent_css(dark: bool) -> String {
     )
 }
 
-const SYMBOLIC: [(&str, &str); 22] = [
+const SYMBOLIC: [(&str, &str); 23] = [
     ("opennaga-allow-symbolic", include_str!("../../data/symbolic/opennaga-allow-symbolic.svg")),
     ("opennaga-app-symbolic", include_str!("../../data/symbolic/opennaga-app-symbolic.svg")),
     ("opennaga-apps-symbolic", include_str!("../../data/symbolic/opennaga-apps-symbolic.svg")),
@@ -56,6 +56,7 @@ const SYMBOLIC: [(&str, &str); 22] = [
     ("opennaga-mouse-filled-symbolic", include_str!("../../data/symbolic/opennaga-mouse-filled-symbolic.svg")),
     ("opennaga-mouse-symbolic", include_str!("../../data/symbolic/opennaga-mouse-symbolic.svg")),
     ("opennaga-original-symbolic", include_str!("../../data/symbolic/opennaga-original-symbolic.svg")),
+    ("opennaga-pause-symbolic", include_str!("../../data/symbolic/opennaga-pause-symbolic.svg")),
     ("opennaga-play-symbolic", include_str!("../../data/symbolic/opennaga-play-symbolic.svg")),
     ("opennaga-refresh-symbolic", include_str!("../../data/symbolic/opennaga-refresh-symbolic.svg")),
     ("opennaga-remove-symbolic", include_str!("../../data/symbolic/opennaga-remove-symbolic.svg")),

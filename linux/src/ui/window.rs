@@ -254,6 +254,18 @@ fn content(app: &Rc<App>, window: &adw::ApplicationWindow) -> gtk::Widget {
     permissions.append(&set_up);
     body.append(&permissions);
 
+    let paused = hbox(10);
+    paused.add_css_class("naga-banner");
+    paused.append(&gtk::Image::from_icon_name("opennaga-pause-symbolic"));
+    let paused_text = label("Remapping is off. Your assignments are saved but not applied.", &[]);
+    paused_text.set_hexpand(true);
+    paused.append(&paused_text);
+    let turn_on = button("Turn On");
+    let turn_on_app = app.clone();
+    turn_on.connect_clicked(move |_| turn_on_app.set_remapping(true));
+    paused.append(&turn_on);
+    body.append(&paused);
+
     let error_row = hbox(10);
     error_row.add_css_class("naga-error-banner");
     let error_icon = gtk::Image::from_icon_name("opennaga-warning-symbolic");
@@ -341,7 +353,9 @@ fn content(app: &Rc<App>, window: &adw::ApplicationWindow) -> gtk::Widget {
         let onboard = app.onboard_active();
         let only = config.current_profile_is_onboard_only();
         drop(config);
-        permissions.set_visible(!app.snapshot && !app.permissions_granted());
+        let needs_permissions = !app.snapshot && !app.permissions_granted();
+        permissions.set_visible(needs_permissions);
+        paused.set_visible(!needs_permissions && app.remapping_switched_off());
         set_dot(&footer_dot, app.connected() && app.remapping_active());
         footer_status.set_text(&app.service_status());
         footer_icon.set_icon_name(Some(if onboard || only { "opennaga-memory-symbolic" } else { "opennaga-background-symbolic" }));

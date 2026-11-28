@@ -100,6 +100,13 @@ final class WorkspaceModel: ObservableObject {
         return "Remapping active"
     }
 
+    /// The switch is off for a profile it could apply. Remapping is off by
+    /// default, so new users edit assignments that do nothing until they
+    /// find the switch (issues #12 and #13).
+    var remappingSwitchedOff: Bool {
+        !remappingEnabled && !profilesReadOnly && !onboardActive && !onboardOnly
+    }
+
     func setRemapping(_ value: Bool) {
         guard !profilesReadOnly, !onboardActive, !onboardOnly, !RazerDeviceController.shared.isBusy else { return }
         ConfigManager.shared.setRemappingEnabled(value)
