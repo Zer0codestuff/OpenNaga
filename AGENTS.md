@@ -42,7 +42,7 @@ OPENNAGA_HOME=/tmp/x ./target/release/opennaga --snapshot /tmp/ui.png --snapshot
 swift build                      # debug
 bash Scripts/make_dev_certificate.sh   # once: self-signed "NagaController Dev" identity, keeps TCC grants across rebuilds
 bash Scripts/build_app.sh        # release bundle ./OpenNaga.app, signed with the dev identity if present, else ad-hoc
-bash Scripts/test.sh             # 1473 dependency-free checks, including profile recovery and deterministic macro scheduling
+bash Scripts/test.sh             # 1500 dependency-free checks, including profile recovery and deterministic macro scheduling
 bash Scripts/make_dmg.sh         # ad-hoc signed release DMG (OpenNaga-v<version>.dmg, git-ignored)
 gh release create vX.Y.Z OpenNaga-vX.Y.Z.dmg --title "OpenNaga X.Y.Z" --notes-file <file>   # publish
 open OpenNaga.app --args --diagnose-file /tmp/naga.json   # read-only hardware probe
