@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             })
             workspaceObservers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    NSLog("[Lifecycle] Woke from sleep; restarting input observation and the event tap.")
                     self?.isSleeping = false
                     self?.restartInputService()
                     self?.scheduleHardwareRefresh()
@@ -202,6 +203,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if !permission.hasAccessibilityPermission() || !input {
             if EventTapManager.shared.isRunning { EventTapManager.shared.stop() }
         } else if !EventTapManager.shared.isRunning && !RazerDeviceController.shared.isBusy {
+            startRemappingIfPermitted()
+        } else if !EventTapManager.shared.recoverIfDisabled() && !RazerDeviceController.shared.isBusy {
             startRemappingIfPermitted()
         }
         updateStatusItem()
