@@ -1,4 +1,5 @@
 import Cocoa
+import Carbon.HIToolbox
 
 enum SystemActionTests {
     struct Failure: Error, CustomStringConvertible {
