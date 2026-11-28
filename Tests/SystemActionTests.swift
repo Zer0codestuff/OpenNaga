@@ -78,9 +78,12 @@ enum SystemActionTests {
             try check(events.count == expectedCount, "System shortcut ignores duplicate press: \(action)")
             let keyEvents = events.filter { $0.type == .keyDown || $0.type == .keyUp }
             try check(keyEvents.map(\.type) == [.keyDown, .keyUp], "System shortcut balances key edges: \(action)")
-            let nativeFlags = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!.flags.intersection(.maskNumericPad)
+            var nativeFlags = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!.flags.intersection(.maskNumericPad)
+            if SystemKeyStroke.isFunctionKey(code) { nativeFlags.insert(.maskSecondaryFn) }
             try check(keyEvents.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == code && $0.flags == flags.union(nativeFlags) }, "System shortcut key and modifiers: \(action)")
             try check(events.filter { $0.type == .flagsChanged }.count == modifierCount * 2, "System shortcut balances modifier edges: \(action)")
+            try check(!events.contains { $0.type == .flagsChanged && $0.getIntegerValueField(.keyboardEventKeycode) == kVK_Function } || flags.contains(.maskSecondaryFn),
+                      "System shortcut presses Fn only when Fn is a real modifier: \(action)")
             try check(events.allSatisfy { $0.getIntegerValueField(.eventSourceUserData) == ButtonMapper.syntheticMarker }, "System shortcut events are tagged: \(action)")
             mapper.handleRelease(buttonIndex: 1)
             mapper.releaseAll()
@@ -119,7 +122,27 @@ enum SystemActionTests {
         try check(events.isEmpty, "Disabled Do Not Disturb emits no key")
         mapper.systemShortcutPreferences = { ["28": override()] }
         mapper.performSystem(.screenshot)
-        try check(events.count == 6 && events[2].flags == [.maskControl, .maskAlternate], "Runner reads current shortcut preferences")
+        // Key 96 is F5, which carries its intrinsic Fn flag.
+        try check(events.count == 6 && events[2].flags == [.maskControl, .maskAlternate, .maskSecondaryFn], "Runner reads current shortcut preferences")
+
+        // macOS stores Mission Control as Control-Up with the arrow's Fn bit
+        // (8650752 = 0x840000) and Show Desktop as F11 with Fn only.
+        let missionControl = SystemAction.missionControl.shortcut!
+        try check(missionControl.resolve(in: ["32": override(126, 8650752)]) == SystemKeyStroke(keyCode: 126, flags: .maskControl),
+                  "A stored arrow shortcut keeps Fn as the key's flag, not a modifier to press")
+        try check(SystemAction.showDesktop.shortcut!.resolve(in: ["36": override(103, 8388608)]) == SystemKeyStroke(keyCode: 103, flags: []),
+                  "A stored F key shortcut keeps Fn as the key's flag")
+        try check(screenshot.resolve(in: ["28": override(0, 8650752)])?.flags == [.maskControl, .maskSecondaryFn],
+                  "Fn stays a real modifier on a letter key")
+        try check(SystemAction.notificationCenter.shortcut!.resolve(in: [:])?.flags == .maskSecondaryFn, "Fn-N keeps its Fn modifier")
+        events.removeAll()
+        mapper.systemShortcutPreferences = { ["32": override(126, 8650752)] }
+        try check(mapper.performSystem(.missionControl) == nil, "Stored Mission Control shortcut runs")
+        try check(events.map(\.type) == [.flagsChanged, .keyDown, .keyUp, .flagsChanged], "Mission Control presses only Control around the arrow")
+        try check(!events.contains { $0.getIntegerValueField(.keyboardEventKeycode) == kVK_Function }, "Mission Control never presses a synthetic Fn key")
+        try check(events.filter { $0.type == .keyDown || $0.type == .keyUp }.allSatisfy {
+            $0.getIntegerValueField(.keyboardEventKeycode) == kVK_UpArrow && $0.flags.contains([.maskControl, .maskSecondaryFn])
+        }, "Mission Control key edges carry Control and the arrow's Fn flag")
 
         for action in [SystemAction.spotlight, .finder, .systemSettings, .hideApplication] {
             events.removeAll()
