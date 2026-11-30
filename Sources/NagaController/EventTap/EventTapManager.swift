@@ -136,6 +136,14 @@ final class EventTapManager {
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didUpdateNotification, object: self) }
     }
 
+    /// Merges modifiers held by standalone modifier mouse buttons into events
+    /// from separate keyboards or mouse inputs, working around macOS's
+    /// per-device modifier isolation.
+    static func applyHeldModifiers(_ held: CGEventFlags, to event: CGEvent) {
+        guard !held.isEmpty else { return }
+        event.flags.formUnion(held)
+    }
+
     private static let eventCallback: CGEventTapCallBack = { (proxy, type, event, refcon) in
         guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
         let manager = Unmanaged<EventTapManager>.fromOpaque(refcon).takeUnretainedValue()
@@ -146,6 +154,7 @@ final class EventTapManager {
         }
         if type == .flagsChanged {
             ButtonMapper.shared.observePhysicalModifier(event)
+            EventTapManager.applyHeldModifiers(ButtonMapper.shared.heldStandaloneModifierFlags, to: event)
             if manager.traceEnabled {
                 ModifierTrace.log("flagsChanged code=\(event.getIntegerValueField(.keyboardEventKeycode)) flags=\(ModifierTrace.hex(event.flags)) observed=\(ModifierTrace.hex(ButtonMapper.shared.observedModifierFlags))")
             }
@@ -159,10 +168,16 @@ final class EventTapManager {
             return Unmanaged.passUnretained(event)
         }
         guard manager.isRemappingEnabled else { return manager.passKey(event, type) }
-        if type == .scrollWheel { return manager.handleScroll(event) }
-        if [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged].contains(type),
-           let drag = ButtonMapper.shared.dragEvent(for: event) {
-            return Unmanaged.passRetained(drag)
+        if type == .scrollWheel {
+            EventTapManager.applyHeldModifiers(ButtonMapper.shared.heldStandaloneModifierFlags, to: event)
+            return manager.handleScroll(event)
+        }
+        if [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged].contains(type) {
+            if let drag = ButtonMapper.shared.dragEvent(for: event) {
+                return Unmanaged.passRetained(drag)
+            }
+            EventTapManager.applyHeldModifiers(ButtonMapper.shared.heldStandaloneModifierFlags, to: event)
+            return Unmanaged.passUnretained(event)
         }
         let signature = InputRepeatOwnership.Signature(keyboardType: event.getIntegerValueField(.keyboardEventKeyboardType), sourcePID: event.getIntegerValueField(.eventSourceUnixProcessID), sourceState: event.getIntegerValueField(.eventSourceStateID))
         let down: Bool
@@ -211,10 +226,14 @@ final class EventTapManager {
         return nil
     }
 
-    /// Passes a key event that no mapping consumed. A key the mouse sent
+    /// Passes an event that no mapping consumed. A key the mouse sent
     /// natively is re-sent when keyboard modifiers it lacks are held.
+    /// Non-rerouted events receive any modifiers held on standalone modifier buttons.
     private func passKey(_ event: CGEvent, _ type: CGEventType) -> Unmanaged<CGEvent>? {
-        guard mergesNativeModifiers, type == .keyDown || type == .keyUp else { return Unmanaged.passUnretained(event) }
+        guard mergesNativeModifiers, type == .keyDown || type == .keyUp else {
+            Self.applyHeldModifiers(ButtonMapper.shared.heldStandaloneModifierFlags, to: event)
+            return Unmanaged.passUnretained(event)
+        }
         let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
         let down = type == .keyDown
         let autorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -225,7 +244,10 @@ final class EventTapManager {
         if traceEnabled, fromMouse {
             ModifierTrace.log("native key=\(code) \(down ? "down" : "up") flags=\(ModifierTrace.hex(event.flags)) observed=\(ModifierTrace.hex(ButtonMapper.shared.observedModifierFlags)) missing=\(ModifierTrace.hex(missing)) decision=\(decision)")
         }
-        guard decision == .reroute else { return Unmanaged.passUnretained(event) }
+        guard decision == .reroute else {
+            Self.applyHeldModifiers(ButtonMapper.shared.heldStandaloneModifierFlags, to: event)
+            return Unmanaged.passUnretained(event)
+        }
         let deviceIndependent = CGEventFlags(rawValue: 0xffff0000)
         ButtonMapper.shared.postNativeKey(code, flags: event.flags.intersection(deviceIndependent).union(missing), down: down, autorepeat: autorepeat)
         return nil

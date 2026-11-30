@@ -196,7 +196,7 @@ struct ActionInspector: View {
                 }.labelsHidden().frame(maxWidth: .infinity)
             }
             Text(system.help).font(.callout).foregroundStyle(.secondary)
-            if let shortcut = system.shortcut {
+            if system.usesSoftwareShortcut, let shortcut = system.shortcut {
                 if let stroke = shortcut.resolve(in: systemShortcuts) {
                     Text("macOS shortcut: \(stroke.displayName)")
                         .font(.caption).foregroundStyle(.secondary)
@@ -211,7 +211,7 @@ struct ActionInspector: View {
             }
             .help("Run the selected system function now")
             .disabled((system.needsAccessibility && !model.permissionsGranted) ||
-                      (system.shortcut != nil && system.shortcut?.resolve(in: systemShortcuts) == nil))
+                      (system.usesSoftwareShortcut && system.shortcut?.resolve(in: systemShortcuts) == nil))
         }
     }
 
@@ -229,8 +229,11 @@ struct ActionInspector: View {
                     .font(.system(size: currentStroke == nil ? 17 : 28, weight: .medium))
                     .foregroundStyle(currentStroke == nil ? Color.secondary : .primary)
                 if keys.count <= 1 {
-                    Text("Held down while you press the mouse button")
+                    Text(currentStroke?.isStandaloneModifier == true
+                         ? "Held while pressed. Combines with your keyboard and clicks."
+                         : "Held down while you press the mouse button")
                         .font(.system(size: 10)).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
             }.frame(maxWidth: .infinity).frame(height: 84)
                 .background(UIStyle.inset).clipShape(RoundedRectangle(cornerRadius: 10))
@@ -241,10 +244,11 @@ struct ActionInspector: View {
                 Text("Combine with").font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 6) {
                     ForEach(["ctrl", "alt", "shift", "cmd"], id: \.self) { modifier in
+                        let isSelfModifier = currentStroke?.modifierKeyInfo?.modifierToken == modifier
                         Toggle(modifierSymbol(modifier), isOn: Binding(
-                            get: { currentStroke?.normalizedModifiers.contains(modifier) ?? false },
+                            get: { !isSelfModifier && (currentStroke?.normalizedModifiers.contains(modifier) ?? false) },
                             set: { enabled in
-                                guard keys.indices.contains(selectedStroke) else { return }
+                                guard keys.indices.contains(selectedStroke), !isSelfModifier else { return }
                                 keys[selectedStroke].modifiers = keys[selectedStroke].normalizedModifiers
                                 keys[selectedStroke].modifiers.removeAll { $0 == modifier }
                                 if enabled { keys[selectedStroke].modifiers.append(modifier) }
@@ -252,13 +256,13 @@ struct ActionInspector: View {
                             }
                         )).toggleStyle(.button).frame(maxWidth: .infinity)
                             .help(["ctrl": "Control", "alt": "Option", "shift": "Shift", "cmd": "Command"][modifier] ?? modifier)
-                            .disabled(currentStroke == nil)
+                            .disabled(currentStroke == nil || isSelfModifier)
                     }
                 }
             }
             Divider()
             ShortcutCapture(isRecording: $recording) { replaceStroke($0) }.frame(height: 28)
-            Text(recording ? "Press a key or combination. Esc is assigned as a key." : "You can also press the key on your keyboard with Record Key.")
+            Text(recording ? "Press a key, shortcut, or tap a modifier like Shift. Esc is assigned as a key." : "You can also press a key or modifier on your keyboard with Record Key.")
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup("Key sequence") {
                 VStack(alignment: .leading, spacing: 10) {
@@ -391,6 +395,7 @@ final class CaptureButton: NSButton {
     private var monitor: Any?
     private var resignation: NSObjectProtocol?
     private var recording = false
+    private var pendingModifier: (code: UInt16, modifiers: [String])?
 
     init() {
         super.init(frame: .zero)
@@ -409,22 +414,50 @@ final class CaptureButton: NSButton {
     func setRecording(_ value: Bool) {
         guard value != recording else { return }
         recording = value
+        pendingModifier = nil
         title = value ? "Cancel Recording" : "Record Key"
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         guard value else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             guard let self, self.recording, event.window === self.window, self.window?.isKeyWindow == true else { return event }
-            let flags = event.modifierFlags
-            var modifiers: [String] = []
-            if flags.contains(.command) { modifiers.append("cmd") }
-            if flags.contains(.shift) { modifiers.append("shift") }
-            if flags.contains(.option) { modifiers.append("alt") }
-            if flags.contains(.control) { modifiers.append("ctrl") }
+            if event.type == .flagsChanged {
+                guard let info = KeyStroke.modifierKeyInfo(for: event.keyCode) else { return event }
+                let cgFlags = event.cgEvent?.flags ?? []
+                let pairMask = KeyStroke.modifierKeyInfos
+                    .filter { $0.flag == info.flag }
+                    .reduce(UInt64(0)) { $0 | $1.deviceMask }
+                let deviceBits = cgFlags.rawValue & pairMask
+                let isDown = deviceBits != 0 ? (cgFlags.rawValue & info.deviceMask) != 0 : cgFlags.contains(info.flag)
+                if isDown {
+                    let otherModifiers = Self.modifierTokens(from: event.modifierFlags).filter { $0 != info.modifierToken }
+                    self.pendingModifier = (code: event.keyCode, modifiers: otherModifiers)
+                    return nil
+                }
+                if let pending = self.pendingModifier, pending.code == event.keyCode {
+                    self.pendingModifier = nil
+                    let stroke = KeyboardKeyCatalog.capturedStroke(code: pending.code, characters: nil, modifiers: pending.modifiers)
+                    self.setRecording(false)
+                    self.onCapture?(stroke)
+                    return nil
+                }
+                return event
+            }
+            self.pendingModifier = nil
+            let modifiers = Self.modifierTokens(from: event.modifierFlags)
             let stroke = KeyboardKeyCatalog.capturedStroke(code: event.keyCode, characters: event.charactersIgnoringModifiers, modifiers: modifiers)
             self.setRecording(false)
             self.onCapture?(stroke)
             return nil
         }
+    }
+
+    private static func modifierTokens(from flags: NSEvent.ModifierFlags) -> [String] {
+        var modifiers: [String] = []
+        if flags.contains(.control) { modifiers.append("ctrl") }
+        if flags.contains(.option) { modifiers.append("alt") }
+        if flags.contains(.shift) { modifiers.append("shift") }
+        if flags.contains(.command) { modifiers.append("cmd") }
+        return modifiers
     }
     deinit {
         if let monitor { NSEvent.removeMonitor(monitor) }

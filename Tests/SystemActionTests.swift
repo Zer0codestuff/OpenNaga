@@ -54,6 +54,18 @@ enum SystemActionTests {
             try check(events.count == 4, "System media action leaves no held output: \(action)")
         }
 
+        func withDeviceBits(_ flags: CGEventFlags) -> CGEventFlags {
+            var expected = flags
+            if flags.contains(.maskCommand) { expected.formUnion(CGEventFlags(rawValue: 0x08)) }
+            if flags.contains(.maskControl) { expected.formUnion(CGEventFlags(rawValue: 0x01)) }
+            if flags.contains(.maskShift) { expected.formUnion(CGEventFlags(rawValue: 0x02)) }
+            if flags.contains(.maskAlternate) { expected.formUnion(CGEventFlags(rawValue: 0x20)) }
+            return expected
+        }
+        let previousMissionControlAvailability = SystemAction.isMissionControlAppAvailable
+        defer { SystemAction.isMissionControlAppAvailable = previousMissionControlAvailability }
+        // Test shortcut fallback path when Mission Control.app is unavailable.
+        SystemAction.isMissionControlAppAvailable = { false }
         let keyboardActions: [(SystemAction, CGKeyCode, CGEventFlags)] = [
             (.screenshot, 20, [.maskCommand, .maskShift]),
             (.screenshotClipboard, 20, [.maskCommand, .maskShift, .maskControl]),
@@ -78,8 +90,8 @@ enum SystemActionTests {
             try check(events.count == expectedCount, "System shortcut ignores duplicate press: \(action)")
             let keyEvents = events.filter { $0.type == .keyDown || $0.type == .keyUp }
             try check(keyEvents.map(\.type) == [.keyDown, .keyUp], "System shortcut balances key edges: \(action)")
-            let nativeFlags = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!.flags.intersection(.maskNumericPad)
-            try check(keyEvents.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == code && $0.flags == flags.union(nativeFlags) }, "System shortcut key and modifiers: \(action)")
+            let nativeFlags = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!.flags.intersection([.maskNumericPad, .maskSecondaryFn])
+            try check(keyEvents.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == code && $0.flags == withDeviceBits(flags).union(nativeFlags) }, "System shortcut key and modifiers: \(action)")
             try check(events.filter { $0.type == .flagsChanged }.count == modifierCount * 2, "System shortcut balances modifier edges: \(action)")
             try check(events.allSatisfy { $0.getIntegerValueField(.eventSourceUserData) == ButtonMapper.syntheticMarker }, "System shortcut events are tagged: \(action)")
             mapper.handleRelease(buttonIndex: 1)
@@ -89,6 +101,29 @@ enum SystemActionTests {
                 try check(events.last?.type == .flagsChanged && events.last?.flags == [], "App switching releases Command")
             }
         }
+
+        // Direct Mission Control execution bypasses disabled/legacy macOS shortcuts.
+        SystemAction.isMissionControlAppAvailable = { true }
+        mapper.systemShortcutPreferences = {
+            ["32": ["enabled": false], "33": ["enabled": false], "36": ["enabled": false]]
+        }
+        try check(SystemAction.missionControl.missionControlArgument == "" &&
+                  SystemAction.showDesktop.missionControlArgument == "1" &&
+                  SystemAction.applicationWindows.missionControlArgument == "2",
+                  "Mission Control executable arguments match macOS Docklet codes")
+        for action in [SystemAction.missionControl, .applicationWindows, .showDesktop] {
+            events.removeAll()
+            workspaceActions.removeAll()
+            try check(action.usesDirectMissionControl && !action.usesSoftwareShortcut && !action.needsAccessibility,
+                      "Direct Mission Control action requires no configured macOS shortcut: \(action)")
+            mapper.updateMapping([1: .system(action: action, description: nil)])
+            mapper.handlePress(buttonIndex: 1)
+            mapper.handlePress(buttonIndex: 1)
+            mapper.handleRelease(buttonIndex: 1)
+            try check(workspaceActions == [action] && events.isEmpty,
+                      "Direct Mission Control action runs once even when symbolic hotkey is disabled: \(action)")
+        }
+        mapper.systemShortcutPreferences = { [:] }
 
         func override(_ code: Int = 96, _ flags: Int = 786432, enabled: Bool = true) -> [String: Any] {
             ["enabled": enabled, "value": ["type": "standard", "parameters": [65535, code, flags]]]
@@ -105,6 +140,14 @@ enum SystemActionTests {
         try check(screenshot.resolve(in: ["28": ["enabled": true, "value": ["type": "standard", "parameters": [0, 96]]]]) == nil, "Truncated shortcut is rejected")
         try check(screenshot.resolve(in: ["28": "invalid"]) == nil, "Malformed override never falls back")
         try check(screenshot.resolve(in: ["28": override(96, 1114112)])?.flags == .maskCommand, "Caps Lock state is not copied into a shortcut")
+        // macOS records Control+Arrow with intrinsic maskSecondaryFn (0x800000) and maskNumericPad (0x200000).
+        let leftSpace = SystemAction.previousSpace.shortcut!
+        let resolvedSpace = leftSpace.resolve(in: ["79": override(123, 0xa40000)])
+        try check(resolvedSpace == SystemKeyStroke(keyCode: 123, flags: .maskControl),
+                  "Intrinsic secondary-fn bit on arrow shortcuts is not treated as an explicit Fn modifier")
+        try check(resolvedSpace?.displayName == "⌃←", "Resolved arrow shortcut formats without spurious fn prefix")
+        try check(SystemAction.previousSpace.shortcut?.resolve(in: ["79": override(45, 0x840000)]) == SystemKeyStroke(keyCode: 45, flags: [.maskControl, .maskSecondaryFn]),
+                  "Explicit Fn modifier on non-arrow keys is preserved")
         try check(SystemAction.doNotDisturb.shortcut?.resolve(in: [:]) == nil, "Do Not Disturb requires an assigned shortcut")
         try check(SystemAction.doNotDisturb.shortcut?.id == 175, "Do Not Disturb uses its own symbolic shortcut")
         try check(SystemAction.previousSpace.shortcut?.id == 79 && SystemAction.nextSpace.shortcut?.id == 81, "Space navigation uses macOS symbolic IDs")
@@ -119,7 +162,15 @@ enum SystemActionTests {
         try check(events.isEmpty, "Disabled Do Not Disturb emits no key")
         mapper.systemShortcutPreferences = { ["28": override()] }
         mapper.performSystem(.screenshot)
-        try check(events.count == 6 && events[2].flags == [.maskControl, .maskAlternate], "Runner reads current shortcut preferences")
+        let f5Native = CGEvent(keyboardEventSource: nil, virtualKey: 96, keyDown: true)!.flags.intersection([.maskNumericPad, .maskSecondaryFn])
+        try check(events.count == 6 && events[2].flags == withDeviceBits([.maskControl, .maskAlternate]).union(f5Native), "Runner reads current shortcut preferences")
+        // Control+Left Space switching with 0x840000 must not press kVK_Function, while keeping native arrow flags.
+        events.removeAll()
+        mapper.systemShortcutPreferences = { ["79": override(123, 0x840000)] }
+        try check(mapper.performSystem(.previousSpace) == nil, "Space switch runs with macOS intrinsic arrow flags")
+        try check(events.count == 4 && events[0].getIntegerValueField(.keyboardEventKeycode) == 59 &&
+                  events[1].flags.contains([.maskControl, .maskNumericPad, .maskSecondaryFn]),
+                  "Space switch presses only Control and emits native arrow flags")
 
         for action in [SystemAction.spotlight, .finder, .systemSettings, .hideApplication] {
             events.removeAll()

@@ -5,6 +5,7 @@ enum KeyboardKeyGroup: String, CaseIterable {
     case letters = "Letters"
     case numbers = "Numbers"
     case symbols = "Symbols"
+    case modifiers = "Modifiers"
     case navigation = "Special keys"
     case function = "Function keys"
     case keypad = "Numeric keypad"
@@ -17,7 +18,9 @@ struct KeyboardKey: Identifiable, Equatable {
     let group: KeyboardKeyGroup
     var id: UInt16 { code }
     func stroke(modifiers: [String] = []) -> KeyStroke {
-        KeyStroke(key: key, modifiers: modifiers, keyCode: code)
+        let excluded = KeyStroke.modifierKeyInfo(for: code)?.modifierToken
+        let filtered = excluded == nil ? modifiers : KeyStroke(key: key, modifiers: modifiers, keyCode: code).normalizedModifiers.filter { $0 != excluded }
+        return KeyStroke(key: key, modifiers: filtered, keyCode: code)
     }
 }
 
@@ -42,6 +45,9 @@ enum KeyboardKeyCatalog {
         add(["grave", "minus", "equals", "left bracket", "right bracket", "backslash", "semicolon", "quote", "comma", "period", "slash"], .symbols, localized: true)
         if let character = character(for: 10, data: data) {
             result.append(KeyboardKey(code: 10, key: character, label: character.uppercased(), group: .symbols))
+        }
+        for info in KeyStroke.modifierKeyInfos {
+            result.append(KeyboardKey(code: info.keyCode, key: info.canonical, label: info.shortLabel, group: .modifiers))
         }
         add(["space", "tab", "return", "escape", "delete", "forward delete", "left arrow", "right arrow", "up arrow", "down arrow", "home", "end", "page up", "page down"], .navigation)
         add((1...20).map { "f\($0)" }, .function)

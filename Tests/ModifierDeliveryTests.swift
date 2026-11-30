@@ -97,7 +97,15 @@ enum ModifierDeliveryTests {
             nativeMapper.updateMapping([1: .keySequence(keys: [KeyStroke(key: key, modifiers: [])], description: nil)])
             nativeMapper.handle(buttonIndex: 1)
             try check(nativeEvents.map(\.type) == [.keyDown, .keyUp] && nativeEvents.allSatisfy { $0.flags.contains(.maskNumericPad) }, "Plain \(key) preserves its native numeric-pad flags on both key edges")
+            if key.hasSuffix("arrow") {
+                try check(nativeEvents.allSatisfy { $0.flags.contains(.maskSecondaryFn) }, "Arrow key \(key) preserves its native secondary-fn flag")
+            }
         }
+
+        let leftCommandFlags: CGEventFlags = [.maskCommand, CGEventFlags(rawValue: 0x08)]
+        let leftShiftFlags: CGEventFlags = [.maskShift, CGEventFlags(rawValue: 0x02)]
+        let leftControlFlags: CGEventFlags = [.maskControl, CGEventFlags(rawValue: 0x01)]
+        let leftControlShiftFlags: CGEventFlags = [.maskControl, .maskShift, CGEventFlags(rawValue: 0x01 | 0x02)]
 
         var events: [CGEvent] = []
         let mapper = ButtonMapper(eventSink: { events.append($0) })
@@ -111,7 +119,7 @@ enum ModifierDeliveryTests {
         try check(events[2].flags.contains([.maskCommand, .maskShift]), "New modifier edge preserves an existing held modifier")
         try check(events[3].flags.contains([.maskCommand, .maskShift]), "Overlapping key holds carry all active modifiers")
         mapper.handleRelease(buttonIndex: 1)
-        try check(events[4].flags.contains([.maskCommand, .maskShift]) && events[5].flags == .maskShift,
+        try check(events[4].flags.contains([.maskCommand, .maskShift]) && events[5].flags == leftShiftFlags,
                   "Releasing one hold keeps the remaining modifier on key and modifier edges")
         mapper.handleRelease(buttonIndex: 2)
         try check(events.last?.flags == [], "Overlapping holds release all owned modifiers")
@@ -198,7 +206,7 @@ enum ModifierDeliveryTests {
         ])
         for _ in 0..<100 where events.count < 10 { try await Task.sleep(nanoseconds: 5_000_000) }
         try check(events.count == 10, "Macro key steps emit balanced modifier and key edges across a delay")
-        try check(events[1].flags == .maskCommand && events[6].flags == [.maskControl, .maskShift], "Each macro key step receives its own modifiers")
+        try check(events[1].flags == leftCommandFlags && events[6].flags == leftControlShiftFlags, "Each macro key step receives its own modifiers")
         try check(events.last?.flags == [], "Macro completion leaves no synthetic modifiers")
 
         events.removeAll()
@@ -342,8 +350,122 @@ enum ModifierDeliveryTests {
             commandDown = false
             mapper.observePhysicalModifier(physicalEdge(code: CGKeyCode(kVK_Command), flags: []))
             mapper.observeSyntheticModifier(release)
-            try check(release.flags == unrelatedFlags.union(.maskControl), "Acknowledgment clears a physical Command pressed during an owned hold and released before delivery, preserving current owned Control and unrelated flags")
+            try check(release.flags == unrelatedFlags.union(leftControlFlags), "Acknowledgment clears a physical Command pressed during an owned hold and released before delivery, preserving current owned Control and unrelated flags")
             mapper.releaseAll()
+        }
+
+        // Standalone modifier keys held on mouse buttons (Shift, Ctrl, Opt, Cmd, left and right).
+        for info in KeyStroke.modifierKeyInfos {
+            var captured: [CGEvent] = []
+            let modMapper = ButtonMapper(eventSink: { captured.append($0) })
+            modMapper.modifierKeyState = { _ in false }
+            let stroke = KeyStroke(key: info.canonical, modifiers: [], keyCode: info.keyCode)
+            try check(stroke.isStandaloneModifier && stroke.formattedShortcut() == info.displayName, "Standalone modifier formats cleanly: \(info.canonical)")
+            try check(KeyStroke(key: info.canonical, modifiers: [info.modifierToken], keyCode: info.keyCode).formattedShortcut() == info.displayName,
+                      "Self modifier token is never duplicated: \(info.canonical)")
+            modMapper.updateMapping([1: .keySequence(keys: [stroke], description: nil)])
+            modMapper.handlePress(buttonIndex: 1)
+            try check(captured.count == 1 && captured[0].type == .flagsChanged &&
+                      captured[0].getIntegerValueField(.keyboardEventKeycode) == Int64(info.keyCode) &&
+                      captured[0].flags == info.flag.union(CGEventFlags(rawValue: info.deviceMask)),
+                      "Standalone \(info.displayName) press emits flagsChanged with exact left/right device bit")
+            try check(modMapper.heldStandaloneModifierFlags == info.flag.union(CGEventFlags(rawValue: info.deviceMask)),
+                      "Standalone \(info.displayName) exposes held flags for event-tap merging")
+            let kbEvent = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_A), keyDown: true)!
+            kbEvent.flags = []
+            EventTapManager.applyHeldModifiers(modMapper.heldStandaloneModifierFlags, to: kbEvent)
+            try check(kbEvent.flags == info.flag.union(CGEventFlags(rawValue: info.deviceMask)),
+                      "Event tap merges standalone \(info.displayName) into separate keyboard events")
+            if info.flag == .maskShift {
+                try check(NSEvent(cgEvent: kbEvent)?.characters == "A", "Merged mouse Shift produces shifted keyboard characters")
+            }
+            modMapper.handleRelease(buttonIndex: 1)
+            try check(captured.count == 2 && captured[1].type == .flagsChanged && captured[1].flags == [],
+                      "Standalone \(info.displayName) release clears flags cleanly")
+            try check(modMapper.heldStandaloneModifierFlags.isEmpty, "Released standalone \(info.displayName) clears held tap flags")
+        }
+
+        // Overlapping standalone modifiers, shared mouse shortcuts, and physical modifier handoff.
+        do {
+            var captured: [CGEvent] = []
+            let modMapper = ButtonMapper(eventSink: { captured.append($0) })
+            modMapper.modifierKeyState = { _ in false }
+            let leftShift = KeyStroke(key: "shift", modifiers: [], keyCode: UInt16(kVK_Shift))
+            let rightShift = KeyStroke(key: "right shift", modifiers: [], keyCode: UInt16(kVK_RightShift))
+            let ctrlShift = KeyStroke(key: "shift", modifiers: ["ctrl"], keyCode: UInt16(kVK_Shift))
+            try check(ctrlShift.formattedShortcut() == "⌃Shift", "Chorded standalone modifier formats cleanly")
+            modMapper.updateMapping([
+                1: .keySequence(keys: [leftShift], description: nil),
+                2: .keySequence(keys: [leftShift], description: nil),
+                3: .keySequence(keys: [KeyStroke(key: "c", modifiers: ["shift"])], description: nil),
+                4: .keySequence(keys: [rightShift], description: nil),
+                5: .keySequence(keys: [ctrlShift], description: nil),
+                6: .mouse(action: .leftClick, description: nil),
+                7: .keySequence(keys: [leftShift, leftShift], description: nil)
+            ])
+            // Two buttons holding Left Shift share one synthetic hold.
+            modMapper.handlePress(buttonIndex: 1)
+            modMapper.handlePress(buttonIndex: 2)
+            try check(captured.count == 1, "Two buttons holding Left Shift emit a single flagsChanged press")
+            modMapper.handleRelease(buttonIndex: 1)
+            try check(captured.count == 1 && modMapper.heldStandaloneModifierFlags == leftShiftFlags, "Releasing the first Shift button keeps Shift held")
+            modMapper.handleRelease(buttonIndex: 2)
+            try check(captured.count == 2 && captured.last?.flags == [] && modMapper.heldStandaloneModifierFlags.isEmpty, "Releasing the last Shift button clears Shift")
+
+            // Right Shift held alongside Shift+C keeps Shift down across either release order.
+            captured.removeAll()
+            modMapper.handlePress(buttonIndex: 4)
+            modMapper.handlePress(buttonIndex: 3)
+            try check(captured.map(\.type) == [.flagsChanged, .keyDown] && captured[1].flags.contains(.maskShift),
+                      "Shift+C borrows a held Right Shift without double-pressing Shift")
+            modMapper.handleRelease(buttonIndex: 4)
+            try check(captured.count == 2, "Releasing Right Shift while Shift+C is held does not drop Shift")
+            modMapper.handleRelease(buttonIndex: 3)
+            try check(captured.map(\.type) == [.flagsChanged, .keyDown, .keyUp, .flagsChanged] && captured.last?.flags == [],
+                      "Releasing Shift+C cleans up the borrowed Right Shift")
+
+            // Chorded Ctrl+Shift button presses and releases both modifiers cleanly.
+            captured.removeAll()
+            modMapper.handlePress(buttonIndex: 5)
+            try check(captured.count == 2 && captured.last?.flags == leftControlShiftFlags &&
+                      modMapper.heldStandaloneModifierFlags == leftControlShiftFlags,
+                      "Chorded Ctrl+Shift button holds both Control and Shift")
+            modMapper.handlePress(buttonIndex: 6)
+            try check(captured.last?.type == .leftMouseDown && captured.last?.flags.contains([.maskControl, .maskShift]) == true,
+                      "Synthetic mouse click inherits held standalone modifiers")
+            let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 10, y: 20), mouseButton: .left)!
+            try check(modMapper.dragEvent(for: move)?.flags.contains([.maskControl, .maskShift]) == true,
+                      "Synthetic mouse drag inherits held standalone modifiers")
+            modMapper.handleRelease(buttonIndex: 6)
+            modMapper.handleRelease(buttonIndex: 5)
+            try check(captured.last?.flags == [] && modMapper.heldStandaloneModifierFlags.isEmpty,
+                      "Releasing chorded Ctrl+Shift releases both modifiers cleanly")
+
+            // Double-Shift key sequence emits balanced flagsChanged pairs.
+            captured.removeAll()
+            modMapper.handle(buttonIndex: 7)
+            try check(captured.map(\.type) == [.flagsChanged, .flagsChanged, .flagsChanged, .flagsChanged] &&
+                      captured[0].flags == leftShiftFlags && captured[1].flags == [] &&
+                      captured[2].flags == leftShiftFlags && captured[3].flags == [],
+                      "Key sequence of standalone modifiers taps balanced flagsChanged edges")
+
+            // Physical Shift release while mouse Shift is held reasserts synthetic Shift.
+            captured.removeAll()
+            var physShiftDown = true
+            modMapper.modifierKeyState = { physShiftDown && $0 == CGKeyCode(kVK_Shift) }
+            modMapper.resetPhysicalModifierObservation()
+            modMapper.handlePress(buttonIndex: 1)
+            try check(captured.isEmpty && modMapper.heldStandaloneModifierFlags == leftShiftFlags,
+                      "Mouse Shift borrows an already-held physical Shift without duplicate down")
+            physShiftDown = false
+            modMapper.observePhysicalModifier(physicalEdge(code: CGKeyCode(kVK_Shift), flags: []))
+            try check(captured.count == 1 && captured[0].type == .flagsChanged && captured[0].flags == leftShiftFlags,
+                      "Releasing physical Shift while mouse Shift is held reasserts Shift synthetically")
+            modMapper.handleRelease(buttonIndex: 1)
+            try check(captured.count == 2 && captured.last?.flags == [],
+                      "Releasing mouse Shift then clears the reasserted Shift")
+            modMapper.modifierKeyState = { _ in false }
+            modMapper.resetPhysicalModifierObservation()
         }
         return count
     }

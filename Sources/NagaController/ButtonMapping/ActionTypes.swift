@@ -1,5 +1,17 @@
 import Foundation
+import CoreGraphics
 import Carbon.HIToolbox
+
+/// Metadata for standalone modifier keys that can be held from a mouse button.
+struct ModifierKeyInfo: Equatable {
+    let keyCode: UInt16
+    let flag: CGEventFlags
+    let deviceMask: UInt64
+    let canonical: String
+    let modifierToken: String
+    let displayName: String
+    let shortLabel: String
+}
 
 enum ActionType: Equatable {
     case mouse(action: MouseAction, description: String?)
@@ -101,16 +113,45 @@ extension KeyStroke {
         return ["ctrl", "alt", "shift", "cmd", "fn"].filter { values.contains($0) }
     }
 
+    var modifierKeyInfo: ModifierKeyInfo? {
+        guard let code = keyCode ?? KeyStroke.keyCode(for: key) else { return nil }
+        return KeyStroke.modifierKeyInfo(for: code)
+    }
+
+    var isStandaloneModifier: Bool { modifierKeyInfo != nil }
+
     var displayLabel: String {
         if let code = keyCode {
             return KeyStroke.displayName(for: code, fallback: key)
+        }
+        if let code = KeyStroke.keyCode(for: key), let special = KeyStroke.specialKeyNames[code] {
+            return special
         }
         return key.count == 1 ? key.uppercased() : key.capitalized
     }
 
     func formattedShortcut() -> String {
-        let symbols = modifiers.map { KeyStroke.modifierSymbol(for: $0) }.joined()
+        let excluded = modifierKeyInfo?.modifierToken
+        let visibleModifiers = normalizedModifiers.filter { $0 != excluded }
+        let symbols = visibleModifiers.map { KeyStroke.modifierSymbol(for: $0) }.joined()
         return symbols + displayLabel
+    }
+
+    static let modifierKeyInfos: [ModifierKeyInfo] = [
+        ModifierKeyInfo(keyCode: UInt16(kVK_Shift), flag: .maskShift, deviceMask: 0x02, canonical: "shift", modifierToken: "shift", displayName: "Shift", shortLabel: "⇧ Shift"),
+        ModifierKeyInfo(keyCode: UInt16(kVK_RightShift), flag: .maskShift, deviceMask: 0x04, canonical: "right shift", modifierToken: "shift", displayName: "Right Shift", shortLabel: "Right ⇧"),
+        ModifierKeyInfo(keyCode: UInt16(kVK_Control), flag: .maskControl, deviceMask: 0x01, canonical: "control", modifierToken: "ctrl", displayName: "Control", shortLabel: "⌃ Control"),
+        ModifierKeyInfo(keyCode: UInt16(kVK_RightControl), flag: .maskControl, deviceMask: 0x2000, canonical: "right control", modifierToken: "ctrl", displayName: "Right Control", shortLabel: "Right ⌃"),
+        ModifierKeyInfo(keyCode: UInt16(kVK_Option), flag: .maskAlternate, deviceMask: 0x20, canonical: "option", modifierToken: "alt", displayName: "Option", shortLabel: "⌥ Option"),
+        ModifierKeyInfo(keyCode: UInt16(kVK_RightOption), flag: .maskAlternate, deviceMask: 0x40, canonical: "right option", modifierToken: "alt", displayName: "Right Option", shortLabel: "Right ⌥"),
+        ModifierKeyInfo(keyCode: UInt16(kVK_Command), flag: .maskCommand, deviceMask: 0x08, canonical: "command", modifierToken: "cmd", displayName: "Command", shortLabel: "⌘ Command"),
+        ModifierKeyInfo(keyCode: UInt16(kVK_RightCommand), flag: .maskCommand, deviceMask: 0x10, canonical: "right command", modifierToken: "cmd", displayName: "Right Command", shortLabel: "Right ⌘")
+    ]
+
+    private static let modifierKeyInfoByCode: [UInt16: ModifierKeyInfo] = Dictionary(uniqueKeysWithValues: modifierKeyInfos.map { ($0.keyCode, $0) })
+
+    static func modifierKeyInfo(for keyCode: UInt16) -> ModifierKeyInfo? {
+        modifierKeyInfoByCode[keyCode]
     }
 
     static func canonicalKeyString(for keyCode: UInt16?, characters: String?) -> String {
@@ -279,56 +320,74 @@ extension KeyStroke {
         add(["kp/"], code: kVK_ANSI_KeypadDivide)
         add(["kp="], code: kVK_ANSI_KeypadEquals)
 
+        add(["shift", "left shift", "lshift"], code: kVK_Shift)
+        add(["right shift", "rshift"], code: kVK_RightShift)
+        add(["control", "ctrl", "left control", "lctrl"], code: kVK_Control)
+        add(["right control", "rctrl"], code: kVK_RightControl)
+        add(["option", "alt", "left option", "lalt"], code: kVK_Option)
+        add(["right option", "ralt", "right alt"], code: kVK_RightOption)
+        add(["command", "cmd", "left command", "lcmd"], code: kVK_Command)
+        add(["right command", "rcmd"], code: kVK_RightCommand)
+
         return map
     }()
 
     private static let primaryKeyNames: [UInt16: String] = {
         var reverse: [UInt16: String] = [:]
+        for info in modifierKeyInfos {
+            reverse[info.keyCode] = info.canonical
+        }
         for (name, code) in canonicalKeyCodes where reverse[code] == nil {
             reverse[code] = name
         }
         return reverse
     }()
 
-    private static let specialKeyNames: [UInt16: String] = [
-        UInt16(kVK_Return): "Return",
-        UInt16(kVK_ANSI_KeypadEnter): "Enter",
-        UInt16(kVK_Space): "Space",
-        UInt16(kVK_Delete): "⌫",
-        UInt16(kVK_ForwardDelete): "⌦",
-        UInt16(kVK_Escape): "Esc",
-        UInt16(kVK_Tab): "Tab",
-        UInt16(kVK_CapsLock): "Caps Lock",
-        UInt16(kVK_Help): "Help",
-        UInt16(kVK_Home): "Home",
-        UInt16(kVK_End): "End",
-        UInt16(kVK_PageUp): "Page ↑",
-        UInt16(kVK_PageDown): "Page ↓",
-        UInt16(kVK_LeftArrow): "←",
-        UInt16(kVK_RightArrow): "→",
-        UInt16(kVK_UpArrow): "↑",
-        UInt16(kVK_DownArrow): "↓",
-        UInt16(kVK_F1): "F1",
-        UInt16(kVK_F2): "F2",
-        UInt16(kVK_F3): "F3",
-        UInt16(kVK_F4): "F4",
-        UInt16(kVK_F5): "F5",
-        UInt16(kVK_F6): "F6",
-        UInt16(kVK_F7): "F7",
-        UInt16(kVK_F8): "F8",
-        UInt16(kVK_F9): "F9",
-        UInt16(kVK_F10): "F10",
-        UInt16(kVK_F11): "F11",
-        UInt16(kVK_F12): "F12",
-        UInt16(kVK_F13): "F13",
-        UInt16(kVK_F14): "F14",
-        UInt16(kVK_F15): "F15",
-        UInt16(kVK_F16): "F16",
-        UInt16(kVK_F17): "F17",
-        UInt16(kVK_F18): "F18",
-        UInt16(kVK_F19): "F19",
-        UInt16(kVK_F20): "F20"
-    ]
+    private static let specialKeyNames: [UInt16: String] = {
+        var names: [UInt16: String] = [
+            UInt16(kVK_Return): "Return",
+            UInt16(kVK_ANSI_KeypadEnter): "Enter",
+            UInt16(kVK_Space): "Space",
+            UInt16(kVK_Delete): "⌫",
+            UInt16(kVK_ForwardDelete): "⌦",
+            UInt16(kVK_Escape): "Esc",
+            UInt16(kVK_Tab): "Tab",
+            UInt16(kVK_CapsLock): "Caps Lock",
+            UInt16(kVK_Help): "Help",
+            UInt16(kVK_Home): "Home",
+            UInt16(kVK_End): "End",
+            UInt16(kVK_PageUp): "Page ↑",
+            UInt16(kVK_PageDown): "Page ↓",
+            UInt16(kVK_LeftArrow): "←",
+            UInt16(kVK_RightArrow): "→",
+            UInt16(kVK_UpArrow): "↑",
+            UInt16(kVK_DownArrow): "↓",
+            UInt16(kVK_F1): "F1",
+            UInt16(kVK_F2): "F2",
+            UInt16(kVK_F3): "F3",
+            UInt16(kVK_F4): "F4",
+            UInt16(kVK_F5): "F5",
+            UInt16(kVK_F6): "F6",
+            UInt16(kVK_F7): "F7",
+            UInt16(kVK_F8): "F8",
+            UInt16(kVK_F9): "F9",
+            UInt16(kVK_F10): "F10",
+            UInt16(kVK_F11): "F11",
+            UInt16(kVK_F12): "F12",
+            UInt16(kVK_F13): "F13",
+            UInt16(kVK_F14): "F14",
+            UInt16(kVK_F15): "F15",
+            UInt16(kVK_F16): "F16",
+            UInt16(kVK_F17): "F17",
+            UInt16(kVK_F18): "F18",
+            UInt16(kVK_F19): "F19",
+            UInt16(kVK_F20): "F20"
+        ]
+        for info in modifierKeyInfos {
+            names[info.keyCode] = info.displayName
+        }
+        return names
+    }()
 
     private static let modifierSymbolMap: [String: String] = [
         "cmd": "⌘",

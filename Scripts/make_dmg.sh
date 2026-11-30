@@ -10,7 +10,15 @@ APP_BUNDLE="$PROJECT_ROOT/OpenNaga.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PROJECT_ROOT/Resources/Info.plist")"
 DMG="${1:-$PROJECT_ROOT/OpenNaga-v$VERSION.dmg}"
 
-SIGNING_IDENTITY="${SIGNING_IDENTITY:--}" bash "$PROJECT_ROOT/Scripts/build_app.sh"
+ARCHS="${ARCHS:-arm64 x86_64}"
+SIGNING_IDENTITY="${SIGNING_IDENTITY:--}" ARCHS="$ARCHS" bash "$PROJECT_ROOT/Scripts/build_app.sh"
+BUILT_ARCHS="$(lipo -archs "$APP_BUNDLE/Contents/MacOS/OpenNaga")"
+for arch in $ARCHS; do
+  if ! grep -qw "$arch" <<<"$BUILT_ARCHS"; then
+    printf 'Expected architecture %s missing from %s (got: %s)\n' "$arch" "$APP_BUNDLE" "$BUILT_ARCHS" >&2
+    exit 1
+  fi
+done
 
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT

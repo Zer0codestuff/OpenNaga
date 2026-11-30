@@ -159,6 +159,63 @@ enum ScrollSensitivityTests {
         mapper.handle(buttonIndex: 16)
         try check(outputs.first?.getIntegerValueField(.scrollWheelEventDeltaAxis2) == -6,
             "Assigned right tilt uses the horizontal multiplier and preserves direction")
+
+        // Per-mouse scroll direction inversion (independent of trackpad Natural Scrolling).
+        let invertedSlow = ScrollSensitivity(vertical: 0.3, horizontal: 0.5, invertVertical: true, invertHorizontal: true)
+        scaler.reset()
+        total = 0
+        for _ in 0..<100 { total += scaler.apply(vertical: 1, horizontal: 0, sensitivity: invertedSlow).vertical }
+        try check(total == -30, "Inverted fractional vertical ticks accumulate accurately without dropping remainders")
+        total = 0
+        for _ in 0..<10 { total += scaler.apply(vertical: 0, horizontal: -1, sensitivity: invertedSlow).horizontal }
+        try check(total == 5, "Inverted fractional horizontal ticks preserve negated target average")
+        scaler.reset()
+        _ = scaler.apply(vertical: 1, horizontal: 0, sensitivity: .init(vertical: 0.5, horizontal: 1, invertVertical: true))
+        try check(scaler.apply(vertical: -1, horizontal: 0, sensitivity: .init(vertical: 0.5, horizontal: 1, invertVertical: true)).vertical == 0,
+            "Reversing wheel under inversion clears opposite-sign remainder")
+        try check(scaler.apply(vertical: -1, horizontal: 0, sensitivity: .init(vertical: 0.5, horizontal: 1, invertVertical: true)).vertical == 1,
+            "Reversed inverted wheel accumulates in the new direction")
+
+        let invertedOnly = original.copy()!
+        ScrollEventScaler().apply(to: invertedOnly, sensitivity: .init(vertical: 1, horizontal: 1, invertVertical: true, invertHorizontal: false))
+        for (index, field) in fields.enumerated() {
+            let sign: Int64 = index < 3 ? -1 : 1
+            try check(invertedOnly.getIntegerValueField(field) == originalIntegers[index] * sign,
+                "Vertical inversion negates vertical field \(field.rawValue) while leaving horizontal untouched")
+        }
+        for (index, field) in floatingFields.enumerated() {
+            let sign: Double = index < 2 ? -1 : 1
+            try check(invertedOnly.getDoubleValueField(field) == originalFloating[index] * sign,
+                "Vertical inversion negates vertical floating field \(field.rawValue)")
+        }
+
+        let invertedBothScaled = original.copy()!
+        ScrollEventScaler().apply(to: invertedBothScaled, sensitivity: .init(vertical: 2, horizontal: 3, invertVertical: true, invertHorizontal: true))
+        for (index, field) in fields.enumerated() {
+            let factor: Int64 = index < 3 ? -2 : -3
+            try check(invertedBothScaled.getIntegerValueField(field) == originalIntegers[index] * factor,
+                "Combined speed and inversion scales and negates field \(field.rawValue)")
+        }
+
+        config.setScrollSensitivity(.init(vertical: 1.5, horizontal: 0.8, invertVertical: true, invertHorizontal: true))
+        let reloadedScroll = ConfigManager(defaults: defaults).scrollSensitivity
+        try check(reloadedScroll == .init(vertical: 1.5, horizontal: 0.8, invertVertical: true, invertHorizontal: true),
+            "Scroll inversion settings persist across relaunch")
+        config.setScrollSensitivity(.baseline)
+        try check(!ConfigManager(defaults: defaults).scrollSensitivity.invertVertical &&
+                  !ConfigManager(defaults: defaults).scrollSensitivity.invertHorizontal,
+            "Resetting scroll sensitivity clears direction inversion")
+
+        // Explicitly assigned Scroll up/down/left/right buttons honor speed without inverting their named direction.
+        outputs.removeAll()
+        sensitivity = .init(vertical: 2, horizontal: 2, invertVertical: true, invertHorizontal: true)
+        mapper.handle(buttonIndex: 1)
+        try check(outputs.first?.getIntegerValueField(.scrollWheelEventDeltaAxis1) == 6,
+            "Assigned Scroll up button keeps scrolling up when wheel inversion is enabled")
+        outputs.removeAll()
+        mapper.handle(buttonIndex: 16)
+        try check(outputs.first?.getIntegerValueField(.scrollWheelEventDeltaAxis2) == -6,
+            "Assigned Scroll right button keeps scrolling right when horizontal inversion is enabled")
         return count
     }
 }

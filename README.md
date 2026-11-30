@@ -13,37 +13,35 @@ OpenNaga is an independent project, not affiliated with or endorsed by Razer. It
 
 - Adaptive macOS settings window with a restrained green accent and four sections: Buttons, App Profiles, Sensitivity, Status
 - Interactive mouse photographs with side-button highlights, a top view and a matching assignment grid for all 19 logical controls
-- Actions per button: keyboard keys selected by category or recorded, with optional modifiers, multi-step key sequence, mouse action (browser back/forward, real mouse buttons 4/5, middle/left/right click, scroll), launch application, shell command, macro, profile switch, disabled, or original passthrough
+- Actions per button: keyboard keys selected by category or recorded (including standalone modifier keys like Shift, Control, Option and Command, left or right, held to combine with your keyboard and clicks), with optional modifiers, multi-step key sequence, mouse action (browser back/forward, real mouse buttons 4/5, middle/left/right click, scroll), launch application, shell command, macro, profile switch, disabled, or original passthrough
 - Hypershift layer: assign Hypershift key to a control, then give any other control a second action that applies only while you hold it. Controls without a Hypershift action keep their standard one. Save to Mouse stores both layers, so Hypershift also works with the app closed. See [Hypershift layer](#hypershift-layer)
 - App profiles: bind a profile to any app, and OpenNaga loads it whenever that app comes to the front. Done in software, so it works over Bluetooth. See [App profiles](#app-profiles)
-- Held keyboard modifiers combine with the mouse's keys: Command plus a side button that sends C produces Command-C. This applies to remapped buttons, unmapped buttons and profiles saved to mouse memory, including keypad keys, key sequences and shortcuts. macOS does not apply modifiers held on one keyboard to keys from another device, so OpenNaga re-sends such mouse keys with the held modifiers while it is running. With a profile saved to or imported from the mouse this is always on; otherwise it follows the Remapping switch. Without the app, the mouse's keys arrive without keyboard modifiers.
+- Held keyboard modifiers combine with the mouse's keys, and standalone modifier keys held on the mouse combine with your keyboard and clicks: Command plus a side button that sends C produces Command-C, and holding a mouse button mapped to Shift while typing on your keyboard produces shifted keys. macOS does not share modifiers across separate keyboard devices, so OpenNaga merges them while it is running. With a profile saved to or imported from the mouse, keyboard-to-mouse merging is always on; otherwise merging follows the Remapping switch. Without the app, the mouse's keys arrive without keyboard modifiers.
 - System editor with 25 actions for audio, playback, brightness, screenshots, windows, spaces and macOS tools, with a preview button
-- Existing text snippets remain saved and can be replaced through the Keys editor
+- Direct Text editing and visual Macro editing with per-button restart and Stop Macros
 - Save a profile to the mouse's onboard memory: it keeps working after you quit OpenNaga, on another computer and over Bluetooth
-- Profiles with auto-save on the Mac, import/export as JSON, rename/duplicate/delete
+- Profiles with transactional auto-save, backup recovery, Undo/Redo, safe import preview, export as JSON, rename/duplicate/delete
 - Import the mouse's current assignments into an editable local profile for explicit Save to Mouse
 - DPI (100 to 30000 per axis) and polling rate (125/500/1000 Hz) read and written through the Razer USB protocol, with read-back verification
-- Separate vertical-wheel and horizontal/tilt sensitivity sliders, from 0.1× to 5×, applied in software while remapping is enabled
+- Separate vertical-wheel and horizontal/tilt speed sliders (0.1× to 5×) plus per-axis scroll direction inversion, applied in software without changing your Mac trackpad's Natural Scrolling
 - Optional "driver mode" for the top DPI buttons, with journaled restore of the original mode at quit
 - Menu bar popover with profile selection and remapping toggle; closing the settings window keeps the service running
 - Settings appear in the Dock and Command-Tab while the window is open
 - Remapping activity prevents App Nap while allowing normal system sleep
 
-Release 2.7.0 adds automatic per-app profile switching in software, including over Bluetooth. See the [release notes](Documentation/release-2.7.0.md) for changes and verification limits.
-
-Unreleased source changes add [profile recovery](#profile-backups-and-recovery-unreleased) and [visual macro editing](#macros-and-text-unreleased). These changes are not included in the 2.7.0 download.
+Release 2.8.0 ships a Universal binary (Apple Silicon and Intel), adds standalone modifier keys, per-mouse scroll direction inversion, direct Mission Control / App Windows / Show Desktop triggers, delayed input correlation under load, transactional profile backups/recovery and visual macro editing. See the [release notes](Documentation/release-2.8.0.md) for changes and verification limits.
 
 A native Linux port with the same window, features and profile format lives in [`linux/`](linux/README.md) (Rust, GTK 4 and libadwaita). A preview build is available as the [Linux 2.8.0 release](https://github.com/Zer0codestuff/OpenNaga/releases/tag/linux-v2.8.0). It builds and passes its automated tests, but it has not been tested with the physical mouse yet.
 
 ## Requirements
 
-- macOS 13.0 or later. The downloadable DMG contains an Apple Silicon build; Intel Macs must build from source.
+- macOS 13.0 or later. The downloadable DMG contains a Universal build for both Apple Silicon and Intel Macs.
 - Razer Naga V2 HyperSpeed connected through its HyperSpeed USB receiver (`1532:00b4`) for DPI, polling rate and driver mode. Saving a profile to the mouse also needs the receiver. The app also recognizes the Bluetooth identity `068e:00b5`, shown by macOS as "Naga V2 HS".
 - Xcode Command Line Tools with Swift 5.9+ to build from source
 
 ## Install and first run
 
-1. Download `OpenNaga-v2.7.0.dmg` from the [latest release](https://github.com/Zer0codestuff/OpenNaga/releases/latest), or build the app bundle (see below).
+1. Download `OpenNaga-v2.8.0.dmg` from the [latest release](https://github.com/Zer0codestuff/OpenNaga/releases/latest), or build the app bundle (see below).
 2. Open the DMG and drag `OpenNaga.app` to Applications. Permissions are tied to the app location, so do not move it afterwards.
 3. The release is not notarized. On first launch right-click the app and choose Open, or run `xattr -dr com.apple.quarantine /Applications/OpenNaga.app`.
 4. Launch it. macOS prompts for two permissions; both are required:
@@ -81,7 +79,7 @@ App Profiles gives an app its own profile, so the same side button can do differ
 
 OpenNaga watches which app is in front and swaps the live assignments; nothing is written to the mouse, so this works over Bluetooth. Only apps that appear in the Dock count, so Spotlight and menu bar helpers do not flip the profile. A button held while you switch apps still ends with the key it started. Choosing a profile by hand applies at once and stays until the next app change. While OpenNaga's own window is in front, the profile you selected is the live one, so what you edit is what you test. Switching pauses while a profile saved in the mouse or imported from it is active, because those never remap in software. Deleting or renaming a profile updates its app bindings. Bindings are stored in `profiles.json` under `settings.appProfiles`, a map from bundle identifier to profile name; older files load unchanged.
 
-## Profile backups and recovery (unreleased)
+## Profile backups and recovery
 
 Profile edits are published only after saving succeeds. If saving fails, the previous assignments and selection stay active. The app checks for external file changes and uses a nonblocking lock so another instance cannot silently overwrite a newer save.
 
@@ -93,7 +91,7 @@ An unreadable or unsupported profile file pauses editing and software remapping 
 
 Import shows matching profile names and whether shell commands are present. **Keep Both** preserves existing profiles, gives incoming duplicates unique names, and rewrites their profile-switch actions and app bindings. Existing app bindings and the current selection remain in place. **Replace Matching** requires an explicit second confirmation and preserves mouse-import protection. Review imported commands before using them. Deleting a profile removes its app bindings and disables actions that switched to it; Undo can recover them.
 
-## Macros and text (unreleased)
+## Macros and text
 
 Choose **Macro** for a button, then add key, text or delay steps. Select a step to edit it, record a shortcut, reorder it or remove it. Changes stay in a draft until **Apply Macro**. Apply before changing controls or profiles; unapplied drafts are not stored. Advanced JSON remains available for existing workflows. Macros support up to 256 steps, 16 KiB of text, delays of 0 to 600,000 ms per step and one hour of total delay.
 
@@ -123,13 +121,13 @@ What the mouse can store:
 - System functions that map to a keyboard shortcut, such as screenshots
 - One-character text snippets that match a key in the current layout
 
-Key sequences, macros, shell commands, application launching, profile switching and Fn shortcuts need the app. If the profile contains one of them, OpenNaga lists the affected buttons and does not save. Key repeat and long presses follow the mouse firmware.
+Key sequences, standalone modifier keys, macros, shell commands, application launching, profile switching and Fn shortcuts need the app. If the profile contains one of them, OpenNaga lists the affected buttons and does not save. Key repeat and long presses follow the mouse firmware.
 
 Each save keeps a backup of the mouse's previous assignments, including the Hypershift layer when a save changes it, and reads every button back to confirm the write. **Restore Previous Assignments** in the same window puts the backup back and re-enables software remapping. OpenNaga never writes to the mouse at startup, on refresh or at quit, only when you click Save or Restore.
 
 **Import from Mouse** in the Mouse Memory window reads the active assignments into a new **From Mouse** profile. Import performs no hardware writes. Supported keys, modifiers, mouse actions, DPI, media controls and a Hypershift key with its layer remain editable; unsupported assignments are listed. Imported profiles use **Save to Mouse** to apply edits. Their software remapping stays paused because custom firmware assignments can produce identical events from different physical controls. This restriction survives export, duplication and restart.
 
-The scroll sensitivity sliders are in **Sensitivity**. Vertical wheel and horizontal scrolling, including wheel tilt and assigned scroll actions, have separate multipliers. **Reset** returns both to 1×. These settings stay on the Mac and require OpenNaga running with remapping enabled; they are not written to mouse memory. Trackpad and momentum scrolling are left unchanged.
+The scroll wheel controls are in **Sensitivity**. Vertical wheel and horizontal scrolling, including wheel tilt, have separate speed multipliers (0.1× to 5×) and direction inversion toggles. Reversing scroll direction here applies only to the Naga's discrete wheel and tilt events, leaving your Mac trackpad's Natural Scrolling and momentum scrolling unchanged. **Reset** returns both axes to 1× and turns inversion off. These settings stay on the Mac and require OpenNaga running with remapping enabled; they are not written to mouse memory.
 
 ## Assign system controls
 
@@ -146,7 +144,7 @@ Select a mouse button, choose **System** in the **Action** menu, then pick a cat
 
 Each physical press runs the action once, with no hold repeat. Existing audio mappings appear under System without being rewritten. Shell commands remain a separate action type.
 
-Screenshots, Mission Control and space navigation use the keyboard shortcuts configured in macOS. Disabled or unassigned shortcuts show setup instructions instead of sending a different key combination. Do Not Disturb requires an enabled shortcut in System Settings > Keyboard > Keyboard Shortcuts > Mission Control. OpenNaga does not change these preferences. Spotlight opens directly even when its keyboard shortcut is disabled.
+Mission Control, Show application windows, Show Desktop and Spotlight run directly on macOS even when their keyboard shortcuts are disabled. Screenshots, space navigation (Move left/right a space) and Do Not Disturb use the keyboard shortcuts configured in macOS; disabled or unassigned shortcuts show setup instructions instead of sending a different key combination. OpenNaga does not change these preferences. Saving Mission Control, Show application windows or Show Desktop to mouse memory still uses the configured macOS shortcut.
 
 Brightness uses the Mac's brightness keys, so an external monitor must support brightness control through macOS. Media controls target the active playback app. Focus settings may sync Do Not Disturb to other Apple devices.
 
@@ -185,7 +183,7 @@ bash Scripts/make_dev_certificate.sh   # creates "NagaController Dev" in the log
 
 `build_app.sh` picks it up automatically. Set `SIGNING_IDENTITY="Developer ID Application: ..."` to use a real identity instead. Builds are not notarized.
 
-To produce the distributable disk image (ad-hoc signed, with an Applications shortcut):
+To produce the distributable Universal disk image (Apple Silicon and Intel, ad-hoc signed, with an Applications shortcut):
 
 ```bash
 bash Scripts/make_dmg.sh              # writes OpenNaga-v<version>.dmg

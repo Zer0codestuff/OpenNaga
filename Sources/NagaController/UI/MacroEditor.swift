@@ -100,11 +100,13 @@ private struct MacroStepEditor: View {
                 }
                 HStack {
                     ForEach(["ctrl", "alt", "shift", "cmd"], id: \.self) { modifier in
+                        let isSelfModifier = stroke.modifierKeyInfo?.modifierToken == modifier
                         Toggle(["ctrl": "⌃", "alt": "⌥", "shift": "⇧", "cmd": "⌘"][modifier] ?? modifier, isOn: Binding(
-                            get: { stroke.normalizedModifiers.contains(modifier) }, set: { enabled in
+                            get: { !isSelfModifier && stroke.normalizedModifiers.contains(modifier) }, set: { enabled in
+                                guard !isSelfModifier else { return }
                                 var key = stroke; key.modifiers = key.normalizedModifiers; key.modifiers.removeAll { $0 == modifier }
                                 if enabled { key.modifiers.append(modifier) }; step.keyStroke = key
-                            })).toggleStyle(.button).help(modifier)
+                            })).toggleStyle(.button).help(modifier).disabled(isSelfModifier)
                     }
                 }
                 ShortcutCapture(isRecording: $recording) { step.keyStroke = $0 }.frame(height: 28)

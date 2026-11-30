@@ -32,9 +32,20 @@ struct MacSystemShortcut {
               let value = entry["value"] as? [String: Any], value["type"] as? String == "standard",
               let parameters = value["parameters"] as? [Int], parameters.count == 3,
               (0..<128).contains(parameters[1]), parameters[2] >= 0 else { return nil }
+        let code = CGKeyCode(parameters[1])
         let flags = CGEventFlags(rawValue: UInt64(parameters[2]))
-        let modifiers: CGEventFlags = [.maskCommand, .maskShift, .maskControl, .maskAlternate, .maskSecondaryFn]
-        return SystemKeyStroke(keyCode: CGKeyCode(parameters[1]), flags: flags.intersection(modifiers))
+        var modifiers: CGEventFlags = [.maskCommand, .maskShift, .maskControl, .maskAlternate, .maskSecondaryFn]
+        // macOS records arrow, navigation and function keys with maskSecondaryFn
+        // set intrinsically. Do not treat that key property as an explicit Fn modifier.
+        if Self.hasIntrinsicSecondaryFn(keyCode: code) {
+            modifiers.remove(.maskSecondaryFn)
+        }
+        return SystemKeyStroke(keyCode: code, flags: flags.intersection(modifiers))
+    }
+
+    static func hasIntrinsicSecondaryFn(keyCode: CGKeyCode) -> Bool {
+        guard keyCode != CGKeyCode(kVK_Function) else { return false }
+        return CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true)?.flags.contains(.maskSecondaryFn) == true
     }
 
     static func preferences() -> [String: Any] {

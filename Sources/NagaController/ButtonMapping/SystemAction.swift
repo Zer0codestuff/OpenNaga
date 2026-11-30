@@ -115,6 +115,8 @@ enum SystemAction: String, Codable, CaseIterable {
             return "Opens the macOS tools to capture the screen or a window, or to record a video."
         case .screenshotClipboard, .screenshotSelectionClipboard:
             return "Copies the capture to the clipboard instead of saving it as a file."
+        case .missionControl, .applicationWindows, .showDesktop:
+            return "Triggers macOS Mission Control directly, even if its keyboard shortcut is disabled. Saving to mouse memory still uses the configured macOS shortcut."
         case .previousSpace, .nextSpace:
             return "Moves to the adjacent space, if there is one."
         case .switchApplication:
@@ -171,6 +173,30 @@ enum SystemAction: String, Codable, CaseIterable {
         }
     }
 
+    static let missionControlExecutablePath = "/System/Applications/Mission Control.app/Contents/MacOS/Mission Control"
+    static var isMissionControlAppAvailable: () -> Bool = {
+        FileManager.default.isExecutableFile(atPath: missionControlExecutablePath)
+    }
+
+    /// Argument passed to macOS's built-in Mission Control executable:
+    /// empty for Mission Control, "1" for Show Desktop, "2" for App Windows.
+    var missionControlArgument: String? {
+        switch self {
+        case .missionControl: return ""
+        case .showDesktop: return "1"
+        case .applicationWindows: return "2"
+        default: return nil
+        }
+    }
+
+    var usesDirectMissionControl: Bool {
+        missionControlArgument != nil && Self.isMissionControlAppAvailable()
+    }
+
+    var usesSoftwareShortcut: Bool {
+        shortcut != nil && !usesDirectMissionControl
+    }
+
     var applicationBundleIdentifier: String? {
         switch self {
         case .spotlight: return "com.apple.Spotlight"
@@ -180,7 +206,7 @@ enum SystemAction: String, Codable, CaseIterable {
         }
     }
 
-    var needsAccessibility: Bool { mediaKey != nil || shortcut != nil }
+    var needsAccessibility: Bool { mediaKey != nil || usesSoftwareShortcut }
 
     var shortcutSetupMessage: String {
         let section = group == .screenshots ? "Screenshots" : "Mission Control"

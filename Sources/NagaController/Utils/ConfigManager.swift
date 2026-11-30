@@ -83,7 +83,9 @@ final class ConfigManager {
         self.defaults = defaults
         self.scrollSensitivity = ScrollSensitivity(
             vertical: (defaults.object(forKey: ScrollSensitivity.verticalKey) as? NSNumber)?.doubleValue ?? 1,
-            horizontal: (defaults.object(forKey: ScrollSensitivity.horizontalKey) as? NSNumber)?.doubleValue ?? 1
+            horizontal: (defaults.object(forKey: ScrollSensitivity.horizontalKey) as? NSNumber)?.doubleValue ?? 1,
+            invertVertical: defaults.bool(forKey: ScrollSensitivity.invertVerticalKey),
+            invertHorizontal: defaults.bool(forKey: ScrollSensitivity.invertHorizontalKey)
         ).clamped()
     }
 
@@ -199,6 +201,8 @@ final class ConfigManager {
         scrollSensitivity = sensitivity.clamped()
         defaults.set(scrollSensitivity.vertical, forKey: ScrollSensitivity.verticalKey)
         defaults.set(scrollSensitivity.horizontal, forKey: ScrollSensitivity.horizontalKey)
+        defaults.set(scrollSensitivity.invertVertical, forKey: ScrollSensitivity.invertVerticalKey)
+        defaults.set(scrollSensitivity.invertHorizontal, forKey: ScrollSensitivity.invertHorizontalKey)
         notify()
     }
 

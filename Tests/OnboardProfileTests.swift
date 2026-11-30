@@ -284,6 +284,11 @@ enum OnboardProfileTests {
                   "Imported keys are named like Record Key, so [ and ] read alike")
         try check(imported.mapping[15] == .mouse(action: .scrollDown, description: nil) && imported.mapping[16] == .mouse(action: .scrollUp, description: nil), "Tilt bound to vertical scroll")
         try check(imported.mapping.count == 17 && imported.issues.count == 2, "Lone modifiers on buttons 7 and 8 are reported, not imported")
+        for info in KeyStroke.modifierKeyInfos {
+            let plan = OnboardProfilePlan(name: "Mod", mapping: [1: .keySequence(keys: [KeyStroke(key: info.canonical, modifiers: [], keyCode: info.keyCode)], description: nil)])
+            try check(!plan.isSupported && plan.issues.contains { $0.contains("need OpenNaga running") },
+                      "Standalone \(info.displayName) clearly reports that it requires OpenNaga running")
+        }
         return count
     }
 }

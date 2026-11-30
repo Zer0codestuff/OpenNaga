@@ -15,7 +15,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Build the release executable
-        run: swift build -c release --product NagaController
+      - name: Build the universal release executable
+        run: |
+          swift build -c release --arch arm64 --arch x86_64 --product NagaController
+          BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+          lipo -archs "$BIN_DIR/NagaController" | grep -qw arm64
+          lipo -archs "$BIN_DIR/NagaController" | grep -qw x86_64
       - name: Run dependency-free regression checks
         run: bash Scripts/test.sh

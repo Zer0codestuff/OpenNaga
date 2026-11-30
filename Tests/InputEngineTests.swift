@@ -180,11 +180,13 @@ enum InputEngineTests {
         mapper.updateMapping([:])
         try check(events.last?.type == .leftMouseUp, "Mapping change releases hold")
         try check(mapper.dragEvent(for: move) == nil, "No stale drag after reset")
+        let leftCommand: CGEventFlags = [.maskCommand, CGEventFlags(rawValue: 0x08)]
+        let leftCommandShift: CGEventFlags = [.maskCommand, .maskShift, CGEventFlags(rawValue: 0x08 | 0x02)]
         mapper.updateMapping([1: .keySequence(keys: [KeyStroke(key: "c", modifiers: ["cmd"])], description: nil)])
         events.removeAll()
         mapper.handlePress(buttonIndex: 1)
         try check(events.suffix(2).map(\.type) == [.flagsChanged, .keyDown], "Held shortcut presses its modifiers first")
-        try check(events.last?.flags == .maskCommand, "Held key carries the modifier flags")
+        try check(events.last?.flags == leftCommand, "Held key carries the modifier flags")
         mapper.releaseAll()
         try check(events.suffix(2).map(\.type) == [.keyUp, .flagsChanged], "Cleanup releases held key and its modifiers")
         try check(events.last?.flags == [], "Released modifiers leave no flags behind")
@@ -196,7 +198,7 @@ enum InputEngineTests {
         mapper.updateMapping([1: .keySequence(keys: [KeyStroke(key: "c", modifiers: ["cmd", "shift"])], description: nil)])
         mapper.handle(buttonIndex: 1)
         try check(events.map(\.type) == [.flagsChanged, .flagsChanged, .keyDown, .keyUp, .flagsChanged, .flagsChanged], "One-shot shortcut wraps the key in modifier edges")
-        try check(events[2].flags == [.maskCommand, .maskShift] && events[3].flags == [.maskCommand, .maskShift], "Key edges carry the requested modifiers")
+        try check(events[2].flags == leftCommandShift && events[3].flags == leftCommandShift, "Key edges carry the requested modifiers")
         try check(events.last?.flags == [], "Modifier edges end with a clean flag state")
         events.removeAll()
         mapper.updateMapping([1: .keySequence(keys: [KeyStroke(key: "c", modifiers: ["cmd"]), KeyStroke(key: "v", modifiers: ["cmd"])], description: nil)])
@@ -290,6 +292,21 @@ enum InputEngineTests {
         selectedKeyMapper.modifierKeyState = { _ in false }
         for entry in catalog {
             selectedKeyEvents.removeAll()
+            if entry.group == .modifiers {
+                let info = KeyStroke.modifierKeyInfo(for: entry.code)!
+                let stroke = entry.stroke()
+                selectedKeyMapper.updateMapping([1: .keySequence(keys: [stroke], description: nil)])
+                selectedKeyMapper.handlePress(buttonIndex: 1)
+                try check(selectedKeyEvents.count == 1 && selectedKeyEvents[0].type == .flagsChanged &&
+                          selectedKeyEvents[0].getIntegerValueField(.keyboardEventKeycode) == Int64(entry.code) &&
+                          selectedKeyEvents[0].flags.contains(info.flag) &&
+                          (selectedKeyEvents[0].flags.rawValue & info.deviceMask) != 0,
+                          "Picker modifier press: \(entry.key)")
+                selectedKeyMapper.handleRelease(buttonIndex: 1)
+                try check(selectedKeyEvents.count == 2 && selectedKeyEvents[1].type == .flagsChanged &&
+                          selectedKeyEvents[1].flags == [], "Picker modifier release: \(entry.key)")
+                continue
+            }
             let stroke = entry.stroke(modifiers: ["cmd", "shift"])
             selectedKeyMapper.updateMapping([1: .keySequence(keys: [stroke], description: nil)])
             selectedKeyMapper.handlePress(buttonIndex: 1)

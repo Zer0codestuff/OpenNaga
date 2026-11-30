@@ -183,6 +183,9 @@ struct OnboardProfilePlan {
     }
 
     static func keyboard(_ key: KeyStroke) throws -> [UInt8] {
+        if key.isStandaloneModifier {
+            throw unsupported("modifier keys on their own need OpenNaga running.")
+        }
         guard let code = key.keyCode ?? KeyStroke.keyCode(for: key.key), let usage = keyboardUsages[code] else {
             throw unsupported("key has no supported USB HID equivalent.")
         }

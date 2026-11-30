@@ -1,20 +1,32 @@
 import Foundation
 import CoreGraphics
 
-/// User-configured multipliers for the Naga's scroll wheel output.
-/// Vertical scales wheel ticks and synthetic vertical scroll, horizontal
-/// scales tilt (side scroll). These settings apply only in software.
+/// User-configured multipliers and direction inversion for the Naga's scroll
+/// wheel output. Vertical controls wheel ticks, horizontal controls tilt (side
+/// scroll). These settings apply only in software.
 struct ScrollSensitivity: Equatable {
     var vertical: Double
     var horizontal: Double
+    var invertVertical: Bool = false
+    var invertHorizontal: Bool = false
 
-    static let baseline = ScrollSensitivity(vertical: 1, horizontal: 1)
+    static let baseline = ScrollSensitivity(vertical: 1, horizontal: 1, invertVertical: false, invertHorizontal: false)
     static let range: ClosedRange<Double> = 0.1...5
     static let verticalKey = "scrollSensitivityVertical"
     static let horizontalKey = "scrollSensitivityHorizontal"
+    static let invertVerticalKey = "scrollInvertVertical"
+    static let invertHorizontalKey = "scrollInvertHorizontal"
+
+    var verticalFactor: Double { invertVertical ? -vertical : vertical }
+    var horizontalFactor: Double { invertHorizontal ? -horizontal : horizontal }
 
     func clamped() -> ScrollSensitivity {
-        ScrollSensitivity(vertical: Self.clamp(vertical), horizontal: Self.clamp(horizontal))
+        ScrollSensitivity(
+            vertical: Self.clamp(vertical),
+            horizontal: Self.clamp(horizontal),
+            invertVertical: invertVertical,
+            invertHorizontal: invertHorizontal
+        )
     }
 
     private static func clamp(_ value: Double) -> Double {
@@ -39,8 +51,8 @@ final class ScrollScaler {
             horizontalResidual = 0
             previousSensitivity = sensitivity
         }
-        return (Self.emit(vertical, sensitivity.vertical, &verticalResidual),
-                Self.emit(horizontal, sensitivity.horizontal, &horizontalResidual))
+        return (Self.emit(vertical, sensitivity.verticalFactor, &verticalResidual),
+                Self.emit(horizontal, sensitivity.horizontalFactor, &horizontalResidual))
     }
 
     func reset() {
@@ -53,9 +65,10 @@ final class ScrollScaler {
     static func emit(_ delta: Int64, _ factor: Double, _ residual: inout Double) -> Int64 {
         guard delta != 0 else { return 0 }
         guard factor != 1 else { residual = 0; return delta }
+        let scaled = Double(delta) * factor
         // A reverse tick must not spend a remainder collected in the other direction.
-        if residual != 0 && (delta > 0) != (residual > 0) { residual = 0 }
-        let total = residual + Double(delta) * factor
+        if residual != 0 && (scaled > 0) != (residual > 0) { residual = 0 }
+        let total = residual + scaled
         if total >= Double(Int64.max) { residual = 0; return .max }
         if total <= Double(Int64.min) { residual = 0; return .min }
         let nearest = total.rounded()
@@ -167,16 +180,20 @@ final class ScrollEventScaler {
     }
 
     func apply(to event: CGEvent, sensitivity: ScrollSensitivity,
-               vertical: Bool = true, horizontal: Bool = true, suppressHorizontal: Bool = false) {
-        let sensitivity = sensitivity.clamped()
-        if previousSensitivity != sensitivity {
+               vertical: Bool = true, horizontal: Bool = true, suppressHorizontal: Bool = false,
+               applyInversion: Bool = true) {
+        let clamped = sensitivity.clamped()
+        let effective = applyInversion
+            ? clamped
+            : ScrollSensitivity(vertical: clamped.vertical, horizontal: clamped.horizontal)
+        if previousSensitivity != effective {
             residuals.removeAll()
-            previousSensitivity = sensitivity
+            previousSensitivity = effective
         }
-        if vertical { scale(event, fields: Self.verticalFields, factor: sensitivity.vertical) }
+        if vertical { scale(event, fields: Self.verticalFields, factor: effective.verticalFactor) }
         if suppressHorizontal {
             scale(event, fields: Self.horizontalFields, factor: 0)
-        } else if horizontal { scale(event, fields: Self.horizontalFields, factor: sensitivity.horizontal) }
+        } else if horizontal { scale(event, fields: Self.horizontalFields, factor: effective.horizontalFactor) }
     }
 
     private func scale(_ event: CGEvent, fields: AxisFields, factor: Double) {

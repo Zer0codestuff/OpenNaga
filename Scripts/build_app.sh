@@ -15,9 +15,17 @@ if [[ -z "${SIGNING_IDENTITY:-}" ]]; then
   fi
 fi
 
-printf 'Building OpenNaga (%s)...\n' "$CONFIGURATION"
-swift build --package-path "$PROJECT_ROOT" -c "$CONFIGURATION" --product NagaController
-BIN_DIR="$(swift build --package-path "$PROJECT_ROOT" -c "$CONFIGURATION" --show-bin-path)"
+ARCH_FLAGS=()
+if [[ -n "${ARCHS:-}" ]]; then
+  for arch in $ARCHS; do
+    ARCH_FLAGS+=(--arch "$arch")
+  done
+  printf 'Building OpenNaga (%s, %s)...\n' "$CONFIGURATION" "$ARCHS"
+else
+  printf 'Building OpenNaga (%s)...\n' "$CONFIGURATION"
+fi
+swift build --package-path "$PROJECT_ROOT" -c "$CONFIGURATION" "${ARCH_FLAGS[@]}" --product NagaController
+BIN_DIR="$(swift build --package-path "$PROJECT_ROOT" -c "$CONFIGURATION" "${ARCH_FLAGS[@]}" --show-bin-path)"
 
 STAGING="$(mktemp -d "$PROJECT_ROOT/.build/app-stage.XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
@@ -48,7 +56,7 @@ if ! mv "$STAGED_APP" "$APP_BUNDLE"; then
   fi
   exit 1
 fi
-printf '\nBuilt: %s\n' "$APP_BUNDLE"
+printf '\nBuilt: %s (%s)\n' "$APP_BUNDLE" "$(lipo -archs "$APP_BUNDLE/Contents/MacOS/OpenNaga")"
 if [[ "$SIGNING_IDENTITY" == "-" ]]; then
   printf 'Local ad-hoc signature. This build is not notarized.\n'
   printf 'Permissions must be granted again after every rebuild. Run Scripts/make_dev_certificate.sh once to avoid this.\n'

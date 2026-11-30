@@ -75,16 +75,19 @@ struct SensitivityPane: View {
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 GroupBox {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Text("Scroll sensitivity").font(.headline)
+                            Text("Scroll wheel").font(.headline)
                             Spacer()
                             Button("Reset") { ConfigManager.shared.setScrollSensitivity(.baseline) }
                                 .disabled(ConfigManager.shared.scrollSensitivity == .baseline)
                         }
                         scrollSlider("Vertical wheel", axis: .vertical)
+                        scrollInvertToggle("Invert vertical scroll direction", axis: .vertical)
+                        Divider()
                         scrollSlider("Horizontal / wheel tilt", axis: .horizontal)
-                        Text("Applies to the Naga's wheel, tilt and assigned scroll actions while OpenNaga is running with remapping enabled. These settings are not saved to the mouse.")
+                        scrollInvertToggle("Invert horizontal scroll direction", axis: .horizontal)
+                        Text("Applies to the Naga's wheel and tilt while OpenNaga is running with remapping enabled. Reversing direction here does not change your Mac trackpad's Natural Scrolling. These settings are not saved to the mouse.")
                             .font(.caption).foregroundStyle(.secondary)
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -148,6 +151,19 @@ struct SensitivityPane: View {
                 Text("Faster")
             }.font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func scrollInvertToggle(_ title: String, axis: ScrollAxis) -> some View {
+        let config = ConfigManager.shared
+        let binding = Binding<Bool>(
+            get: { axis == .vertical ? config.scrollSensitivity.invertVertical : config.scrollSensitivity.invertHorizontal },
+            set: { value in
+                var sensitivity = config.scrollSensitivity
+                if axis == .vertical { sensitivity.invertVertical = value } else { sensitivity.invertHorizontal = value }
+                config.setScrollSensitivity(sensitivity)
+            }
+        )
+        return Toggle(title, isOn: binding).toggleStyle(.switch).controlSize(.small)
     }
 }
 
