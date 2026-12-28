@@ -22,13 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install GTK and libadwaita
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev desktop-file-utils
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev desktop-file-utils xvfb
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Run tests
-        run: cargo test --locked
+        # xvfb so the sheet() layout check can initialize GTK
+        run: xvfb-run -a cargo test --locked
       - name: Build the release executable
         run: cargo build --locked --release
       - name: Validate the desktop entry

@@ -23,7 +23,12 @@ fn sheet(title: &str, width: i32) -> (adw::Dialog, gtk::Box) {
     view.add_top_bar(&adw::HeaderBar::new());
     let body = padded(16, 24);
     body.set_margin_top(6);
-    view.set_content(Some(&scrolled(&body)));
+    // Without this, ScrolledWindow reports a tiny height and the dialog
+    // collapses to the header plus the first row (Add Application, Mouse
+    // Memory and Manage Profiles all share this helper).
+    let scroll = scrolled(&body);
+    scroll.set_propagate_natural_height(true);
+    view.set_content(Some(&scroll));
     dialog.set_child(Some(&view));
     (dialog, body)
 }
@@ -529,4 +534,60 @@ pub fn add_application(app: &Rc<App>) {
     });
     refresh_add();
     dialog.present(parent(app).as_ref());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sheet;
+    use adw::prelude::*;
+    use gtk::glib;
+    use gtk::prelude::WidgetExt;
+
+    /// libadwaita sizes dialogs from the content's natural height. Without
+    /// propagate-natural-height on the sheet scroller, that height collapses
+    /// and Add Application / Mouse Memory / Manage Profiles hide their body.
+    #[test]
+    fn sheet_scroller_propagates_natural_height() {
+        if !gtk::is_initialized() && gtk::init().is_err() {
+            eprintln!("skipping sheet layout check: no display");
+            return;
+        }
+        let _ = adw::init();
+        let (dialog, body) = sheet("Probe", 480);
+        let filler = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        filler.set_size_request(-1, 320);
+        body.append(&filler);
+        let parent = adw::Window::new();
+        parent.set_default_size(800, 600);
+        parent.present();
+        dialog.present(Some(&parent));
+        let context = glib::MainContext::default();
+        for _ in 0..50 {
+            while context.iteration(false) {}
+        }
+        let Some(view) = dialog.child() else {
+            panic!("dialog has no child");
+        };
+        let Some(toolbar) = view.downcast_ref::<adw::ToolbarView>() else {
+            panic!("dialog child is not a ToolbarView");
+        };
+        let Some(content) = toolbar.content() else {
+            panic!("toolbar has no content");
+        };
+        let scroll = content
+            .downcast::<gtk::ScrolledWindow>()
+            .expect("sheet content must be a ScrolledWindow");
+        assert!(
+            scroll.propagates_natural_height(),
+            "sheet ScrolledWindow must propagate natural height so dialogs do not collapse"
+        );
+        let width = scroll.width().max(480);
+        let natural = scroll.measure(gtk::Orientation::Vertical, width).1;
+        assert!(
+            natural >= 300,
+            "expected sheet content natural height >= 300, got {natural}"
+        );
+        dialog.close();
+        parent.close();
+    }
 }
